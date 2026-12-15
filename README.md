@@ -12,6 +12,8 @@ COCHelper is a macOS workspace for editing village layouts and testing attacks o
 
 Choose **Settings → Language → 简体中文 → Apply** to switch the viewer and both editors to Simplified Chinese. The browser remembers the selection. A `?lang=en`, `?lang=fr` or `?lang=zh-CN` URL overrides it for that page. Changing the language reloads the page; finish an active battle first.
 
+The launchers reuse a running server only if its game build matches and it can render Simplified Chinese. If the port is in use, wait for startup to finish. For an outdated COCHelper server, save your work, press **Ctrl+C** in its original terminal and launch again. Refreshing a tab does not update the server.
+
 ## Update the international APK with Codex
 
 The [project skill](.agents/skills/nathannt-apk-port/SKILL.md) is versioned with this repository. No ZIP or global installation is needed. Open the checkout in Codex, supply the local APK path and ask:

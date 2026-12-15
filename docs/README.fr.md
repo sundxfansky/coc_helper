@@ -12,6 +12,8 @@ COCHelper permet de modifier des plans de village et de tester des attaques hors
 
 Dans **Réglages → Langue**, choisis **Français**, **English** ou **简体中文**, puis applique le changement. Le navigateur retient ce choix pour le jeu et les deux éditeurs. Le paramètre `?lang=fr`, `?lang=en` ou `?lang=zh-CN` a priorité pour la page ouverte. Termine le combat avant de changer de langue : la page sera rechargée.
 
+Les lanceurs réutilisent le serveur uniquement si la version du jeu correspond et si le serveur peut afficher le chinois simplifié. Si le port est occupé, attends la fin du démarrage. Si une ancienne version de COCHelper tourne encore, enregistre ton travail, appuie sur **Ctrl+C** dans son terminal et relance le serveur. Actualiser la page ne suffit pas.
+
 ## Mettre à jour l’APK international avec Codex
 
 La [compétence du projet](../.agents/skills/nathannt-apk-port/SKILL.md) est incluse dans le dépôt. Aucune archive ZIP ni installation globale n’est nécessaire. Ouvre le dépôt dans Codex, indique le chemin de ton APK et demande :

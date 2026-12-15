@@ -22,12 +22,18 @@
 
 ## 验证
 
+- 每次改动都必须运行相关测试，修复问题时先复现，再用相同操作回归。涉及用户操作时，使用实际启动器、实际端口和真实浏览器走通流程；临时服务、单元测试和 `/health` 不能替代实际入口验收。
+- 测试通过后再邀请用户验收，说明测过的入口、结果和跳过项。未通过或无法验证时说明阻塞原因，不把未验证的改动当作完成。
+- 修改语言或启动器时，确认重复启动不会误用旧服务；用下方浏览器测试覆盖设置切换、刷新、偏好保留、跨页和窄屏。浏览器测试需要 Chrome 和可由 Node 解析的 `playwright`，分别在对应服务就绪后运行。
+
 从仓库根目录按改动范围运行。Python 示例使用已配置的本地环境；新检出需另行准备依赖。
 
 ```sh
 .tools/mac-python/bin/python -B -m unittest discover -s tools/village-viewer
 .tools/mac-python/bin/python -B -m unittest discover -s tools/clash-replay/tests -p 'test_intl_runtime.py'
 node --test tools/village-viewer/test-*.mjs
+node tools/village-viewer/check-language.cjs         # 原生战斗 8795
+node tools/village-viewer/check-language.cjs --data  # 数据版 8796
 .tools/art-python/bin/python -B .agents/skills/nathannt-apk-port/scripts/port.py --help
 git diff --check
 ```
