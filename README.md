@@ -1,18 +1,26 @@
-# COCHelper · 本机入口
+# COCHelper
 
-**主入口：双击 [启动国际服原生战斗.command](启动国际服原生战斗.command)**。访问 [127.0.0.1:8795](http://127.0.0.1:8795/)，首次启动请等待 Docker 和回放自检通过。国际服 19.32.18，支持主村庄实时下兵、计划攻击、回放、建筑与兵种动画。不要与旧目录的 8794 页面混用。浏览器存储按端口隔离，旧页面保存的阵型或回放请先导出 JSON，再在新页面导入。
+**English** · [简体中文](docs/README.zh-CN.md) · [Français](docs/README.fr.md)
 
-| 其他入口 | 作用 |
-| --- | --- |
-| `启动国际服数据版.command` | 8796，国际服 19.32.18 数据编辑与近似对照 |
-| `检查国际服Docker.command` | 原生环境检查；完整测试会重新构建对应版本，运行前先关闭本目录原生服务 |
+COCHelper is a macOS workspace for editing village layouts and testing attacks offline. This branch targets the **international 19.32.18 Home Village**. The upstream documentation below describes a separate 19.32.4 reference build.
 
-- 主程序在 `tools/`，启动和验证文档在 `macos/`，阵型在 `examples/villages/`。本地已有的游戏数据、Python 环境、Docker 工具和资源在隐藏目录 `.tools/`、`extracts/derived/`；不要只复制 Git 已跟踪的文件。Finder 中按 `⌘⇧.` 显示隐藏文件。
-- 原生服务使用本机 Android NDK 和独立 Colima 目录 `~/.local/share/cochelper/vm`。Docker 镜像内只保留运行国际服 x86_64 回放所需的 Android API 34 用户态归档；项目不含 Android SDK、系统镜像或模拟器。前台运行时按 Ctrl+C 关 Web，关闭本目录服务后可用 `./检查国际服Docker.command stop` 关专属 VM。不要移动运行中的 VM。
-- 当前整理范围只保留国际服 19.32.18。国服生成数据、APK 全量验证副本、Android SDK/模拟器和旧调试副本已从 COCHelper 移除；源代码及历史说明仍保留。
-- 换包时向 Codex 说「使用 `$nathannt-apk-port` 在 COCHelper 迁移我提供的新版 APK，保留旧版」。[项目 Skill](.agents/skills/nathannt-apk-port/SKILL.md) 随仓库更新，无需解压或全局安装。首次检出需自行准备 APK 和[本地依赖](.agents/skills/nathannt-apk-port/references/porting.md)，启动器依赖的运行资源不包含在 Git 中。详见[贴图说明](macos/NathanNT贴图说明.md)和[原生验证](macos/Docker国际服验证.md)。下方上游文档中 19.32.4 属于原始参考版本。
+| Mode | Start from the repository root | What you need |
+| --- | --- | --- |
+| [Offline preview](http://127.0.0.1:8788/?lang=en) | `python3 tools/village-viewer/preview.py` | Python 3.11+; no APK or Docker required |
+| [Native battles](http://127.0.0.1:8795/?lang=en) | `./启动国际服原生战斗.command` | Prepared local game data, native runtime and Docker; [setup notes](macos/Docker国际服验证.md) |
+| [Data mode](http://127.0.0.1:8796/?lang=en) | `./启动国际服数据版.command` | Local data; TH18 estimates are not native results |
 
----
+Choose **Settings → Language → 简体中文 → Apply** to switch the viewer and both editors to Simplified Chinese. The browser remembers the selection. A `?lang=en`, `?lang=fr` or `?lang=zh-CN` URL overrides it for that page. Changing the language reloads the page; finish an active battle first.
+
+## Update the international APK with Codex
+
+The [project skill](.agents/skills/nathannt-apk-port/SKILL.md) is versioned with this repository. No ZIP or global installation is needed. Open the checkout in Codex, supply the local APK path and ask:
+
+> Use `$nathannt-apk-port` to migrate the international APK I provided. Keep the previous version and verify data, artwork and native battle compatibility separately.
+
+The repository does not include the APK, extracted assets, databases, Python environments or Docker runtime. Prepare the [local dependencies](.agents/skills/nathannt-apk-port/references/porting.md) first. A successful import alone does not establish native compatibility. See [AGENTS.md](AGENTS.md) for project conventions.
+
+## Upstream reference · 19.32.4
 
 <h1 align="center">
   <img src="tools/village-viewer/web/playground-logo.svg" width="56" height="56" align="absmiddle" alt="">
@@ -30,20 +38,13 @@
   <a href="docs/media/clash-playground-v1-demo.gif"><strong>Full tour (GIF)</strong></a>
   · <a href="docs/media/clash-playground-v1-en.mp4" title="Full tour with sound, 1 min, 21 MB">1080p MP4</a>
   · <a href="#run-locally">Quick start</a>
+  · <a href="docs/README.zh-CN.md">简体中文</a>
   · <a href="docs/README.fr.md">Français</a>
 </p>
 
 Build a base in the **Clash Playground** [village editor](tools/village-viewer/README.md#build-and-test-a-village), test it with a live or planned attack, then watch the [animated replay](tools/village-viewer/README.md#battle-animations) to see where troops broke through. All three modes use the native game engine with the updated 19.32.4 bridge. [Builder Base](tools/village-viewer/README.md#builder-base) and [Clan Capital](tools/village-viewer/README.md#clan-capital) support is experimental.
 
 ## Run locally
-
-**国际服 19.32.18（原生主村庄战斗）** 双击 `启动国际服原生战斗.command`，打开 [NathanNT 本地战斗界面](http://127.0.0.1:8795/)。支持计划下兵、实时操作、回放拖动与 JSON 战果核对。详见[使用和验证说明](macos/Docker国际服验证.md)。
-
-**国际服 19.32.18（本地数据模式）：** [战斗适配与实测](macos/国际服战斗适配层.md) · `serve.py --intl-database` 支持阵型编辑、18 本对照和单兵种战斗记录，使用 CoC-AI，不是游戏原生战果。
-
-**国服 19.100.1（本地数据模式）：** [启动与验证说明](macos/国服验证.md) · `serve.py --cn-database` 支持主村庄编辑和 18 本建筑血量对照，不运行国服原生战斗库。
-
-**macOS (local port):** [中文使用说明](macos/README.md) · Home layout editing, plus optional TH18 comparisons using CoC-AI. This does not run the original Android engine on macOS.
 
 ### Offline preview
 

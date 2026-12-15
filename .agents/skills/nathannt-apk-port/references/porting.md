@@ -45,6 +45,7 @@ rg -n '190032019|19\.32\.18' ./*.command
 ```
 
 - 参考 `serve_intl.py`，先在新进程选 `game_version.VIEWER_RELEASE` 再 import `serve`。将 `BATTLE_CLIPS`、`REFERENCE_SPRITES`、`Sprites`、`shots.json`、配兵和布局指向同版；`serve.py`、`web/{viewer,inference,settings}.js` 的 native build 条件和 `web/strings.json` 的名称同步检查。启动在空闲的 `127.0.0.1` 端口，不抢已有端口（COCHelper 原生 8795）。只有 worker 冒烟通过后，才验 `/health` 的 build、version、engine、live 和 workers。仅数据模式明确禁用原生功能。
+- 新版若增添单位、建筑、精工模块或提示，检查 `web/village-labels.js` 和 `web/strings.json`（法文、英文、简体中文）。切换 `?lang=zh-CN`、`?lang=en`、`?lang=fr` 检查展示；保持游戏内部名称、ID 和存档格式不变。
 - 浏览器实际验证：等距视图待机/开关动画、精工选中立即变图、塔顶人物和底座、瞄准与弹道、受损/摧毁、实时下兵、计划回放、暂停拖动、导入导出。上版示例 `?layout=th18-9117ac9f11d4cb08` 的 (23,44) 法师塔和 (23,27) 精工，`?layout=th19-2f03efe41b696c5f` 的 (25,20) 精工。旧版 `macos/builds/nathannt/190032019/th7-live.json` 为 0 星、8%、tick 2336，只用于旧版。用户同意切换前保留旧启动器、服务、数据和素材，回退时只关本次候选服务，使用旧入口。
 
 ```sh

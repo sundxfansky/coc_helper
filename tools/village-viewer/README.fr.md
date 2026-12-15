@@ -1,6 +1,6 @@
 # Clash Playground
 
-[EN](README.md) · [FR](README.fr.md)
+[EN](README.md) · [FR](README.fr.md) · [简体中文](../../docs/README.zh-CN.md)
 
 Inspecte des plans, crée des villages et teste tes attaques dans le navigateur. L’application complète propose le village principal, la Maison des ouvriers et la Capitale de clan.
 
@@ -17,7 +17,7 @@ Ouvre [localhost:8788](http://127.0.0.1:8788/?lang=fr). L’aperçu présente un
 choix de 15 villages avec des repères géométriques. Tu peux basculer entre
 **Isométrique** et **Vue de haut**, inspecter un placement, déplacer la caméra
 et zoomer. Ouvre les réglages avec l’engrenage. L’interface démarre en anglais
-avec le thème sombre. Tu peux choisir le français et passer de Sombre à Clair,
+avec le thème sombre. Tu peux choisir le français ou le chinois simplifié et passer de Sombre à Clair,
 Clash ou Sobre. Le navigateur conserve tes préférences. Les éditeurs et les
 combats sont disponibles dans l’application complète.
 

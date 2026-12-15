@@ -2185,13 +2185,15 @@ if (macHost) {
     bar.append(button);
     return button;
   }
-  addAction("mac-edit", "编辑阵型", () => byId("edit-layout").click());
-  addAction("mac-check", document.documentElement.hasAttribute("data-intl") ? "国际服血量 · 18 本近似验证" : document.documentElement.hasAttribute("data-cn") ? "国服血量 · 18 本近似验证" : "18 本近似验证", () => {
+  addAction("mac-edit", t("ve_edit"), () => byId("edit-layout").click());
+  const checkTitle = document.documentElement.hasAttribute("data-intl") ? t("mac_check_intl") :
+    document.documentElement.hasAttribute("data-cn") ? t("mac_check_cn") : t("mac_check");
+  addAction("mac-check", checkTitle, () => {
     try { sessionStorage.setItem("mac-project", JSON.stringify(currentProject())); }
     catch { fileNotice(t("ve_storage"), true); return; }
     location.assign("/lab");
   });
-  addAction("mac-library", "我的阵型", () => byId("library").click());
+  addAction("mac-library", t("ve_library"), () => byId("library").click());
 }
 if (!previewOnly) setupVillagePicker();
 byId("village-type").addEventListener("change", event => {
@@ -2207,7 +2209,7 @@ function setFileActions(enabled) {
     const ready = document.documentElement.hasAttribute("data-check");
     byId("mac-edit").disabled = !enabled;
     byId("mac-check").disabled = !ready || !enabled || scene?.generation?.target_town_hall_level !== 18;
-    byId("mac-check").title = ready ? "仅限 18 本，使用 CoC-AI 计算，不是原版引擎" : "请先构建 mac-check";
+    byId("mac-check").title = ready ? t("mac_check_hint") : t("mac_check_build");
   }
   for (const id of ["save", "export", "edit-layout"]) byId(id).disabled = !enabled;
 }

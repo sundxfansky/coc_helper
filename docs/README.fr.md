@@ -1,3 +1,27 @@
+# COCHelper
+
+[English](../README.md) · [简体中文](README.zh-CN.md) · **Français**
+
+COCHelper permet de modifier des plans de village et de tester des attaques hors ligne sur macOS. Cette branche cible le **village principal de la version internationale 19.32.18**. La documentation d’origine ci-dessous traite séparément de la version 19.32.4.
+
+| Mode | Commande à la racine du dépôt | Prérequis |
+| --- | --- | --- |
+| [Aperçu hors ligne](http://127.0.0.1:8788/?lang=fr) | `python3 tools/village-viewer/preview.py` | Python 3.11 ou plus récent, sans APK ni Docker |
+| [Combat natif](http://127.0.0.1:8795/?lang=fr) | `./启动国际服原生战斗.command` | Données locales, moteur et Docker ; [notes de configuration](../macos/Docker国际服验证.md) |
+| [Mode données](http://127.0.0.1:8796/?lang=fr) | `./启动国际服数据版.command` | Données locales ; les estimations HDV 18 ne proviennent pas du moteur natif |
+
+Dans **Réglages → Langue**, choisis **Français**, **English** ou **简体中文**, puis applique le changement. Le navigateur retient ce choix pour le jeu et les deux éditeurs. Le paramètre `?lang=fr`, `?lang=en` ou `?lang=zh-CN` a priorité pour la page ouverte. Termine le combat avant de changer de langue : la page sera rechargée.
+
+## Mettre à jour l’APK international avec Codex
+
+La [compétence du projet](../.agents/skills/nathannt-apk-port/SKILL.md) est incluse dans le dépôt. Aucune archive ZIP ni installation globale n’est nécessaire. Ouvre le dépôt dans Codex, indique le chemin de ton APK et demande :
+
+> Utilise `$nathannt-apk-port` pour migrer l’APK international fourni. Conserve la version précédente et vérifie séparément les données, les graphismes et la compatibilité du moteur de combat natif.
+
+Prépare les [dépendances locales](../.agents/skills/nathannt-apk-port/references/porting.md). Le dépôt ne contient ni APK, ni ressources extraites, ni bases de données, ni environnements Python ou Docker. Un import réussi ne garantit pas que le moteur est compatible. Voir [AGENTS.md](../AGENTS.md).
+
+## Documentation d’origine · 19.32.4
+
 <h1 align="center">
   <img src="../tools/village-viewer/web/playground-logo.svg" width="56" height="56" align="absmiddle" alt="">
   Clash Battle Engine
@@ -15,6 +39,7 @@
   · <a href="media/clash-playground-v1-en.mp4" title="Démo complète en anglais avec son, 1 min, 21 Mo">MP4 1080p</a>
   · <a href="#lancer-lapplication">Démarrer</a>
   · <a href="../README.md">English</a>
+  · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 Crée ta base dans l’[éditeur de villages](../tools/village-viewer/README.fr.md#créer-et-tester-un-village) de **Clash Playground**, teste-la en direct ou en mode planifié, puis regarde le [rejeu animé](../tools/village-viewer/README.fr.md#animations-de-combat) pour repérer les failles de tes défenses. Les trois modes utilisent le moteur natif du jeu avec le pont 19.32.4 à jour. La [Maison des ouvriers](../tools/village-viewer/README.fr.md#maison-des-ouvriers) et la [Capitale de clan](../tools/village-viewer/README.fr.md#capitale-de-clan) restent expérimentales.

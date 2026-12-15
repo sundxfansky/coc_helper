@@ -1,5 +1,5 @@
-import { api, locale, t } from "./i18n.js";
-import {armyLabel,englishName} from "./village-labels.js";
+import { api, language, locale, t } from "./i18n.js";
+import {armyLabel,itemLabel} from "./village-labels.js";
 import "./mode-nav.js";
 import {message, showTransition} from "./preparation.js";
 import {localItems,featuredArmies} from "./village-trial.js";
@@ -72,7 +72,7 @@ function showStatus(text = "", error = false) {
 
 function address(path, key, value) {
   const url = new URL(path, location.origin);
-  url.searchParams.set("lang", document.documentElement.lang);
+  url.searchParams.set("lang", language);
   if (homeSave && (path === "/army-editor" || village === "home")) url.searchParams.set("saved", homeSave);
   if (village === initialVillage && initialBoard !== null) url.searchParams.set("board", initialBoard);
   if (village === initialVillage && initialPlan && village!=="home") url.searchParams.set("plan", initialPlan);
@@ -119,7 +119,7 @@ function updateHousing() {
   field.textContent = t("editor_housing", { count: housing.toLocaleString(locale) });
 }
 
-const displayName = value => armyLabel(value,document.documentElement.lang);
+const displayName = value => armyLabel(value,language);
 function originalName() {
   const stored = saved.get(activeId)?.name;
   return stored && displayName(stored) === name.value ? stored : name.value;
@@ -356,7 +356,7 @@ function renderHeroAssignments(hero, item) {
   const full = hero.equipment.length >= item.slots;
   const gearChoices = [...catalogue.equipment.values()].filter(gear =>
     !full && gear.owners.includes(hero.id) && !hero.equipment.some(row => row.id === gear.id));
-  const gearLabel = t("editor_attach_gear", { name: hero.id });
+  const gearLabel = t("editor_attach_gear", { name: itemLabel(hero.id,language) });
   const gear = attachmentSelect(gearLabel, t("editor_choose_gear"), gearChoices, null, value => {
     const equipment = catalogue.equipment.get(value);
     if (!equipment) return;
@@ -367,7 +367,7 @@ function renderHeroAssignments(hero, item) {
   equipment.append(...hero.equipment.map(row => renderRow(hero.equipment, "equipment", row)));
   const taken = new Set(draft.heroes.filter(row => row !== hero && row.pet).map(row => row.pet.id));
   const pets = [...catalogue.pets.values()].filter(pet => !taken.has(pet.id));
-  const petLabel = t("editor_pet_for", { name: hero.id });
+  const petLabel = t("editor_pet_for", { name: itemLabel(hero.id,language) });
   const pet = attachmentSelect(petLabel, t("editor_no_pet"), pets, hero.pet?.id, value => {
     if (value) hero.pet = { id: value, level: catalogue.pets.get(value).levels.at(-1) };
     else delete hero.pet;
@@ -459,13 +459,13 @@ async function initialize() {
     const [data, ...libraries] = await Promise.all(["/api/army-catalogue", "/api/army-library",
       "/api/army-library/builder","/api/army-library/capital"].map(path=>json(path)));
     catalogue = Object.fromEntries(Object.entries(data.groups).map(([group, items]) =>
-      [group, new Map(items.map(item => [item.id, {...item, name:englishName(item.name)}]))]));
+      [group, new Map(items.map(item => [item.id, {...item, alias:item.alias ?? item.name, name:itemLabel(item.name,language)}]))]));
     catalogue.maxCount = data.maxCount;
     catalogue.garrisonCapacity = data.garrisonCapacity;
     catalogues.set("home", catalogue);
     for (const kind of ["builder", "capital"]) {
-      const local = localItems(data, kind, document.documentElement.lang);
-      for(const record of featuredArmies(local,kind,document.documentElement.lang)) saved.set(record.id,record);
+      const local = localItems(data, kind, language);
+      for(const record of featuredArmies(local,kind,language)) saved.set(record.id,record);
       catalogues.set(kind, {maxCount: data.maxCount, ...Object.fromEntries(groups.map(group =>
         [group, new Map((local[group] ?? []).map(item => [item.id, item]))]))});
     }
@@ -528,7 +528,7 @@ byId("new").addEventListener("click", () => {
 });
 byId("catalogue").onclick = () => location.assign((village==="home" ? address("/") :
   address("/village-editor","type",village)+"&play=1")+"&dialog=catalogue");
-byId("library").onclick = () => location.assign("/?lang=" + document.documentElement.lang + "&dialog=library");
+byId("library").onclick = () => location.assign("/?lang=" + language + "&dialog=library");
 document.addEventListener("playground-language", event => {
   if (saving) { event.preventDefault();return; }
   const pending = new Map(sessions);

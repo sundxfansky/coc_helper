@@ -15,6 +15,11 @@
 - 不提交 APK、提取的数据库和美术、原生库、`.tools/`、`extracts/derived/` 或本机构建产物。Skill 直接维护源文件，不再生成备份 ZIP。
 - 数据、美术、原生回放和实时模式分别验收。缺少依赖时注明跳过的项目，不用旧版健康检查替代新版实测。
 
+## 多语言维护
+
+- 项目说明入口：[English](README.md) · [简体中文](docs/README.zh-CN.md) · [Français](docs/README.fr.md)。启动流程或 `$nathannt-apk-port` 用法改变时同步更新三份说明。
+- 查看器共用 `tools/village-viewer/web/strings.json`，每条按法文、英文、简体中文排列，保留相同的 `{变量}`。页面和 API 使用 `fr`、`en`、`zh-CN`。可见文案用 `t()` 或模板键，物件名称在 `village-labels.js` 中翻译，不修改存档 ID 或用户自定义名称。
+
 ## 验证
 
 从仓库根目录按改动范围运行。Python 示例使用已配置的本地环境；新检出需另行准备依赖。

@@ -26,3 +26,19 @@ test("legacy army display titles are localized without translating custom names"
   for(const custom of ["Mon armée", "HDV 19 - Mon village", "Les Ballons fusée"])
     assert.equal(armyLabel(custom,"en"),custom);
 });
+
+test("Chinese labels translate display names without rewriting catalogue IDs or saves", () => {
+  assert.equal(label("Wizard Tower", "zh-CN"), "法师塔");
+  assert.equal(label("CapitalPeakDistrict", "zh-CN"), "都城之巅");
+  assert.equal(label("Super Giant Barracks", "zh-CN"), "超级巨人训练营");
+  assert.equal(label("Rage Spell Factory", "zh-CN"), "狂暴法术工厂");
+  assert.equal(label("Future Building", "zh-CN"), "Future Building");
+  assert.equal(armyLabel("我的 Hydra 阵容", "zh-CN"), "我的 Hydra 阵容");
+  const unit = {id:"capital:InfernoDragon", name:"InfernoDragon"};
+  const data = {villageUnits:{capital:[unit]}, capitalSpells:[]};
+  const entry = localItems(data,"capital","zh-CN").units[0];
+  assert.equal(entry.name,"地狱飞龙");
+  assert.equal(entry.id,unit.id);
+  assert.equal(entry.alias,"InfernoDragon");
+  assert.equal(unit.name,"InfernoDragon");
+});

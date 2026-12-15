@@ -12,14 +12,19 @@ WEB = Path(__file__).with_name("web")
 STRINGS_FILE = WEB / "strings.json"
 _strings_version = STRINGS_FILE.stat().st_mtime_ns
 STRINGS = json.loads(STRINGS_FILE.read_bytes())
+# Column order in web/strings.json. Keep a single canonical tag for the UI and API.
+LANGUAGES = {"fr": 0, "en": 1, "zh-CN": 2}
 
 
 def language(value, default="en"):
     selected, best_quality = default, 0
     for preference in value.split(","):
         tag, _, parameters = preference.partition(";")
-        primary = tag.strip().lower().partition("-")[0]
-        if primary not in ("en", "fr"):
+        tag = tag.strip().lower().replace("_", "-")
+        primary = tag.partition("-")[0]
+        if tag in ("zh", "zh-cn", "zh-sg", "zh-hans") or tag.startswith("zh-hans-"):
+            primary = "zh-CN"
+        if primary not in LANGUAGES:
             continue
         weight = parameters.strip().removeprefix("q=")
         try:
@@ -34,21 +39,20 @@ def language(value, default="en"):
 def request_language(path, headers):
     url = urlsplit(path)
     if url.path in ("/", "/army-editor", "/village-editor"):
-        # Pages start in English, even on a French OS. The API still
-        # accepts the explicit language header sent by the active page.
+        # Pages use the saved preference or English. API clients can also use Accept-Language.
         cookies = (entry.strip().partition("=") for entry in headers.get("Cookie", "").split(";"))
         saved = next((value for name, _, value in cookies if name == "playground_language"), None)
-        preferred = "fr" if saved == "fr" else "en"
+        preferred = language(saved or "")
     else:
         preferred = language(headers.get("Accept-Language", ""))
     override = parse_qs(url.query).get("lang", [""])[0]
     return language(override, default=preferred)
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=len(LANGUAGES))
 def messages(lang):
-    index = 1 if lang == "en" else 0
-    return {key: pair[index] for key, pair in STRINGS.items()}
+    index = LANGUAGES.get(lang, LANGUAGES["en"])
+    return {key: translations[index] for key, translations in STRINGS.items()}
 
 
 def tr(lang, key, **values):

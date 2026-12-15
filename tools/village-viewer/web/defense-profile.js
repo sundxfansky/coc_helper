@@ -1,4 +1,5 @@
-import { api, locale, t } from "./i18n.js";
+import {itemLabel} from "./village-labels.js";
+import { api, language, locale, t } from "./i18n.js";
 
 const root = document.getElementById("defense-config");
 let scene;
@@ -327,6 +328,7 @@ async function loadCatalogue() {
     const response = await api("/api/defense-catalogue");
     if (!response.ok) throw new Error();
     catalogue = await response.json();
+    for (const item of [...catalogue.heroes, ...catalogue.units]) item.name = itemLabel(item.name, language);
     catalogue.units = new Map(catalogue.units.sort((a, b) => a.name.localeCompare(b.name, locale)).map(unit => [unit.id, unit]));
     renderEditor();
   } catch {

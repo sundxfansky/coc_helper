@@ -45,6 +45,20 @@ class PublicPreviewTests(unittest.TestCase):
         self.assertEqual(self.fetch("/api/landscapes")["scenes"], {})
         self.assertEqual(self.fetch("/api/battle-clips")["sheets"], {})
 
+    def test_simplified_chinese_pages_and_api(self):
+        cookie = {"Cookie": "other=1; playground_language=zh-CN"}
+        page = self.fetch("/", **cookie)
+        self.assertIn('<html lang="zh-CN" data-preview>', page)
+        self.assertIn("离线预览", page)
+        self.assertIn("Offline preview", self.fetch("/?lang=en", **cookie))
+        for tag in ("zh", "zh-cn", "zh-Hans", "zh-Hans-CN", "zh-SG"):
+            self.assertIn('lang="zh-CN" data-preview', self.fetch("/?lang=" + tag))
+        headers = {"Accept-Language": "fr;q=0.5, zh-Hans;q=0.9, en;q=0.1"}
+        with urlopen(Request(self.url + "/api/layouts", headers=headers), timeout=5) as response:
+            self.assertEqual(response.headers["Content-Language"], "zh-CN")
+            self.assertEqual(json.load(response), self.fetch("/api/layouts?lang=zh-CN"))
+        self.assertEqual(self.fetch("/api/layouts?lang=fr", **headers), self.fetch("/api/layouts?lang=fr"))
+
     def test_bundled_villages(self):
         layouts = self.fetch("/api/layouts?lang=en")
         self.assertEqual(len(layouts), 15)

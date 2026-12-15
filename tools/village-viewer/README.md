@@ -1,6 +1,6 @@
 # Clash Playground
 
-[EN](README.md) · [FR](README.fr.md)
+[EN](README.md) · [FR](README.fr.md) · [简体中文](../../docs/README.zh-CN.md)
 
 Inspect layouts, design villages and test attacks in your browser. The full application supports Home Village, Builder Base and Clan Capital.
 
@@ -17,7 +17,7 @@ renderer as the full application with 15 bundled layouts and geometric
 markers. Use **Isometric** or **Top-down**, inspect a placement, drag to pan,
 and use the wheel or the zoom buttons. On Windows, use `py -3` in place of
 `python3`. The gear opens **Settings**. English and Dark are the defaults.
-You can select French and switch between Dark, Light, Clash and Minimal.
+You can select French or Simplified Chinese and switch between Dark, Light, Clash and Minimal.
 The browser remembers your preferences. Editing and combat require the full application.
 
 ## Start the full application
@@ -166,11 +166,11 @@ after a Recall spell to redeploy the original group.
 
 Download a completed attack as JSON and open it again with **Open replay
 file**. The replay uses the recorded village, army and action ticks.
-The application is available in English and French.
+The application is available in English, French and Simplified Chinese.
 
 ## API
 
-The local API accepts JSON. Use `Accept-Language: en` or `fr` to choose
+The local API accepts JSON. Use `Accept-Language: en`, `fr` or `zh-CN` to choose
 the language of messages and catalog labels.
 
 | Endpoint | Use |

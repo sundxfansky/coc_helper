@@ -1,5 +1,5 @@
 import {markerLabel} from "./village-depth.js";
-import {armyLabel,englishName} from "./village-labels.js";
+import {armyLabel,itemLabel} from "./village-labels.js";
 import {readDisplay, saveDisplay} from "./settings.js";
 import {bottomTroops,showBattleScore,troopBar} from "./battle-ui.js";
 import { closeRecordingVillage, compactPanels, getReplayInput, loadSpriteImage, preloadReplayPortraits, primeReplayClips, refreshReplayActors, setDeploymentMode, setDeploymentPlan,
@@ -216,7 +216,7 @@ function showSavedArmy() {
 }
 
 function troopName(source) {
-  return englishName(armyItems[source]?.name ?? troopNames[source] ?? t("troop_name", { id: source }));
+  return itemLabel(armyItems[source]?.name ?? troopNames[source] ?? t("troop_name", { id: source }), language);
 }
 
 function remainingTroops(unit) {
@@ -476,8 +476,8 @@ function updateLaunch() {
   const hasRecording = Boolean(liveState?.recordingAvailable);
   if (nativeViewer) {
     nativeHelp.hidden = reviewing || Boolean(activeReplay) || hasRecording || !result.hidden;
-    nativeHelp.textContent = !interactive ? "选兵后点击地图边缘安排下兵，再运行战斗。" :
-      locked ? "选兵后点击地图边缘，长按可连续下兵。" : `点击 ${t("live_start")} 进入侦察，首次下兵后开战。`;
+    nativeHelp.textContent = !interactive ? t("native_planned_hint") :
+      locked ? t("native_live_hint") : t("native_scout_hint", {start:t("live_start")});
   }
   const showingReserve = !replayReserve.hidden;
   planner.hidden = !ready || interactive || reviewing || showingReserve;
@@ -652,7 +652,7 @@ function loadoutIcons(hero) {
     const badge = document.createElement("span");
     badge.className = "unit-loadout-item";
     badge.dataset.kind = kind;
-    badge.title = `${englishName(item?.name ?? id)} · ${t("short_level", { level })}`;
+    badge.title = `${itemLabel(item?.name ?? id, language)} · ${t("short_level", { level })}`;
     const fallback = () => {
       const namespace = "http://www.w3.org/2000/svg";
       const icon = document.createElementNS(namespace, "svg");

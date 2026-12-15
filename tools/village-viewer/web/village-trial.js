@@ -1,7 +1,7 @@
 import {profile, perHit, defend, buildingDestroyed, resolveImpacts, schedule} from "./trial-combat.js";
 import {boardSize, itemAt} from "./village-model.js";
 import {districtZone,districtField,districtWaypoint,edgeDistance} from "./village-terrain.js";
-import {englishName} from "./village-labels.js";
+import {itemLabel} from "./village-labels.js";
 import {preparePowers, usePower, combatStats, hit, summon, autoPower} from "./trial-abilities.js";
 
 export const TROOPS = {
@@ -26,7 +26,7 @@ const frenchNames = {
 
 export function localItems(data,kind,language) {
   const localize = items => items.map(item=>({...item, alias:item.name,summons:data.trialSummons,
-    name:language==="fr" ? frenchNames[item.name] || item.name : englishName(item.name)}));
+    name:language==="fr" ? frenchNames[item.name] || item.name : itemLabel(item.name,language)}));
   return {units:localize(data.villageUnits[kind]), heroes:kind==="builder"?localize(data.builderHeroes):[],
     spells:kind==="capital"?localize(data.capitalSpells):[]};
 }
@@ -64,34 +64,34 @@ export function trialArmy(items, document) {
 // Resolve the catalogue's actual IDs and levels, including squad IDs.
 const lineups={
   builder:[
-    ["pekka","P.E.K.K.A et bombardiers","P.E.K.K.A & Bombers",
+    ["pekka","P.E.K.K.A et bombardiers","P.E.K.K.A & Bombers","皮卡与炸弹兵",
       {"Boxer Giant":2,"Bomber":2,"Power PEKKA":2},"Battle Machine"],
-    ["witches","Sorcières et bébés dragons","Night Witches & Baby Dragons",
+    ["witches","Sorcières et bébés dragons","Night Witches & Baby Dragons","暗夜女巫与飞龙宝宝",
       {"Baby Dragon":3,"Night Witch":2,"Power PEKKA":1},"Battle Copter"],
-    ["dragons","Bébés dragons et charrette","Baby Dragons & Cannon Cart",
+    ["dragons","Bébés dragons et charrette","Baby Dragons & Cannon Cart","飞龙宝宝与加农炮战车",
       {"Baby Dragon":5,"Cannon Cart":1},"Battle Copter"],
-    ["drop-ship","Ballon livreur et dragons","Drop Ship & Baby Dragons",
+    ["drop-ship","Ballon livreur et dragons","Drop Ship & Baby Dragons","骷髅气球飞艇与飞龙宝宝",
       {"Cannon Cart":1,"Drop Ship":1,"Baby Dragon":4},"Battle Copter"],
-    ["wizards","Géants et sorciers électrofeu","Giants & Electrofire Wizards",
+    ["wizards","Géants et sorciers électrofeu","Giants & Electrofire Wizards","巨人与电火法师",
       {"Boxer Giant":2,"Bomber":1,"Electrofire Wizard":3},"Battle Machine"],
   ],
   capital:[
-    ["miners","Super mineurs et gel","Super Miners & Frost",
+    ["miners","Super mineurs et gel","Super Miners & Frost","超级矿工与冰霜",
       {"Super Miner":10},{Frost:2,Lightning:1}],
-    ["golem","Golem et chevaucheurs","Mountain Golem & Hogs",
+    ["golem","Golem et chevaucheurs","Mountain Golem & Hogs","高山戈仑与野猪骑士",
       {"Mountain Golem":1,"Hog Squad":5,"Super Barbarian":2,"Battle Ram":1},{"Endless Haste":1,Frost:1,Lightning:1}],
-    ["sparky","Méga Sparky et précipitation","Mega Sparky & Haste",
+    ["sparky","Méga Sparky et précipitation","Mega Sparky & Haste","超级电磁炮与急速",
       {"Mega Sparky":1,"Super Giant":3,"Battle Ram":12,"Super Barbarian":9,"Hog Squad":1},{"Endless Haste":1,Graveyard:2}],
-    ["hogs","Chevaucheurs et cimetière","Hogs & Graveyard",
+    ["hogs","Chevaucheurs et cimetière","Hogs & Graveyard","野猪骑士与墓园",
       {"Battle Ram":13,"Hog Squad":9,"Super Wizard":5},{Graveyard:3}],
-    ["rams","Béliers et super sorciers","Battle Rams & Super Wizards",
+    ["rams","Béliers et super sorciers","Battle Rams & Super Wizards","攻城锤与超级法师",
       {"Battle Ram":24,"Super Giant":6,"Super Wizard":6},{Graveyard:3}],
   ],
 };
 
 export function featuredArmies(items,kind,language) {
   const records=[];
-  for(const [key,fr,en,units,support] of lineups[kind]??[]) {
+  for(const [key,fr,en,zh,units,support] of lineups[kind]??[]) {
     const groups=kind==="builder"?{units,heroes:{[support]:1}}:{units,spells:support};
     const document={format_version:2,units:[],heroes:[],spells:[],sieges:[],squads:[]};
     let complete=true;
@@ -105,7 +105,7 @@ export function featuredArmies(items,kind,language) {
       }
     }
     if(complete) records.push({id:"preset-"+kind+"-"+key,village:kind,featured:true,
-      name:language==="fr"?fr:en,document});
+      name:language==="fr"?fr:language==="zh-CN"?zh:en,document});
   }
   return records;
 }

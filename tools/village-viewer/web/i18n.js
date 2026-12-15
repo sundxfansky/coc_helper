@@ -1,7 +1,7 @@
 export const language = document.documentElement.lang;
 const messages = JSON.parse(document.getElementById("locale-strings").textContent);
 
-export const locale = language === "en" ? "en-US" : "fr-FR";
+export const locale = ({en:"en-US", fr:"fr-FR", "zh-CN":"zh-CN"})[language] ?? "en-US";
 
 export function t(key, values = {}) {
   return messages[key].replace(/\{([a-z_]+)\}/g, (_, value) => values[value]);

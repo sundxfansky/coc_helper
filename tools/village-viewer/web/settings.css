@@ -180,6 +180,8 @@
   #app-settings .swatch[data-theme="minimal"] { margin:3px 0; }
 }
 @media (max-width:540px) {
+  #app-settings .language-row { flex-direction:column; align-items:stretch; }
+  #app-settings .language-choices { width:100%; }
   #open-settings { width:32px; height:32px; }
   #app-settings :is(.settings-head,.settings-body,.settings-footer) { padding:13px 15px; }
   #app-settings .settings-body { gap:15px; }

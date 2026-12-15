@@ -1,4 +1,4 @@
-"""Check the rendered FR and EN pages without starting a native worker."""
+"""Check the rendered French, English and Simplified Chinese pages without starting a native worker."""
 
 import json
 import re
@@ -40,7 +40,7 @@ class InterfaceTest(unittest.TestCase):
             page.write_text("{{settings}}", encoding="utf-8")
             fragment.write_text("old", encoding="utf-8")
             translations = dict(STRINGS)
-            translations["new_control"] = ["Compteur", "Counter"]
+            translations["new_control"] = ["Compteur", "Counter", "计数器"]
             localization.STRINGS_FILE.write_text(json.dumps(translations), encoding="utf-8")
             self.assertEqual(index_page("fr"), b"old")
             page.write_text("<main>{{settings}}</main>", encoding="utf-8")
@@ -74,9 +74,10 @@ class InterfaceTest(unittest.TestCase):
     def test_locale_catalogue(self):
         pairs = json.loads((WEB / "strings.json").read_bytes(), object_pairs_hook=list)
         self.assertEqual(len(pairs), len(STRINGS), "Duplicate translation key")
-        for key, (fr, en) in pairs:
+        for key, (fr, en, zh) in pairs:
             with self.subTest(key=key):
-                self.assertTrue(fr.strip() and en.strip())
+                self.assertTrue(fr.strip() and en.strip() and zh.strip())
+                self.assertCountEqual(re.findall(r"{\w+}", zh), re.findall(r"{\w+}", en))
                 self.assertCountEqual(re.findall(r"{\w+}", fr), re.findall(r"{\w+}", en))
         for script in WEB.glob("*.js"):
             keys = re.findall(r'\bt\("([a-z0-9_]+)"\s*[,)]', script.read_text(encoding="utf-8"))
@@ -84,7 +85,7 @@ class InterfaceTest(unittest.TestCase):
 
     def test_shared_settings(self):
         for page in ("index.html", "army-editor.html", "village-editor.html"):
-            for lang in ("en", "fr"):
+            for lang in ("en", "fr", "zh-CN"):
                 with self.subTest(page=page, lang=lang):
                     source = index_page(lang, page).decode()
                     self.assertNotIn("language-switch", source)
@@ -93,10 +94,10 @@ class InterfaceTest(unittest.TestCase):
                     self.assertIn('src="/settings.js"', source)
                     self.assertIn('href="/settings.css"', source)
                     self.assertIn('href="/themes.css"', source)
-                    self.assertIn("Settings" if lang == "en" else "Réglages",
+                    self.assertIn({"en": "Settings", "fr": "Réglages", "zh-CN": "设置"}[lang],
                                   source.split('id="settings-heading">', 1)[1].split("</h2>", 1)[0])
                     for field, variants in {
-                            "theme": ["dark", "light", "clash", "minimal"], "language": ["en", "fr"],
+                            "theme": ["dark", "light", "clash", "minimal"], "language": ["en", "fr", "zh-CN"],
                             "background": ["auto", "home", "builder", "cave", "capital", "war", "plain"]}.items():
                         self.assertCountEqual(re.findall(f'name="{field}" value="([^"]+)"', source), variants)
                     ids = Controls(source).ids
@@ -104,7 +105,7 @@ class InterfaceTest(unittest.TestCase):
 
     def test_control_references(self):
         for page in ("index.html", "village-editor.html", "army-editor.html"):
-            for lang in ("fr", "en"):
+            for lang in ("fr", "en", "zh-CN"):
                 with self.subTest(page=page, lang=lang):
                     source = index_page(lang, page).decode()
                     self.assertIn(f'<html lang="{lang}">', source)
@@ -148,7 +149,7 @@ class InterfaceTest(unittest.TestCase):
     def test_attack_modes_share_icons_and_keep_their_initial_selection(self):
         for page, prefix, active in (("index.html", "inference-mode", "planned"),
                                      ("village-editor.html", "local", "live")):
-            for lang in ("fr", "en"):
+            for lang in ("fr", "en", "zh-CN"):
                 with self.subTest(page=page, lang=lang):
                     source = index_page(lang, page).decode()
                     modes = source.split('class="inference-modes"', 1)[1].split("</div>", 1)[0]
@@ -159,8 +160,8 @@ class InterfaceTest(unittest.TestCase):
                     self.assertIn("#attack-plan", modes)
                     self.assertIn("#attack-live", modes)
 
-    def test_score_and_optional_troop_bar_are_shared_in_both_languages(self):
-        for lang in ("fr", "en"):
+    def test_score_and_optional_troop_bar_are_shared_in_all_languages(self):
+        for lang in ("fr", "en", "zh-CN"):
             for page in ("index.html", "village-editor.html"):
                 with self.subTest(lang=lang, page=page):
                     source = index_page(lang, page).decode()
@@ -172,7 +173,8 @@ class InterfaceTest(unittest.TestCase):
                     if page == "index.html":
                         self.assertIn('src="/inference.js"', source)
                     self.assertNotIn('id="live-score"', source)
-                    self.assertIn("Troupes sous le village" if lang == "fr" else "Troops below the village", source)
+                    self.assertIn({"fr": "Troupes sous le village", "en": "Troops below the village",
+                                   "zh-CN": "在村庄下方显示兵种栏"}[lang], source)
 
     def test_shared_display_controls(self):
         layers = {"replay-layer-" + name for name in ("destruction", "health", "actors", "actor-health",
@@ -249,7 +251,7 @@ class InterfaceTest(unittest.TestCase):
 
     def test_public_catalogue_is_separate_from_saved_villages(self):
         for page in ("index.html", "village-editor.html"):
-            for lang in ("fr", "en"):
+            for lang in ("fr", "en", "zh-CN"):
                 with self.subTest(page=page, lang=lang):
                     source = index_page(lang, page).decode()
                     catalogue = source.split('<dialog id="plan-catalogue"', 1)[1].split("</dialog>", 1)[0]
@@ -268,7 +270,7 @@ class InterfaceTest(unittest.TestCase):
 
     def test_mode_navigation(self):
         for page, selected in (("index.html", "play"), ("village-editor.html", "villages"), ("army-editor.html", "army")):
-            for lang in ("fr", "en"):
+            for lang in ("fr", "en", "zh-CN"):
                 source = index_page(lang, page).decode()
                 nav = source.split('<nav class="mode-nav"', 1)[1].split("</nav>", 1)[0]
                 self.assertEqual(nav.count('aria-current="page"'), 1)
