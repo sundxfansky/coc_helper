@@ -37,3 +37,6 @@ __pycache__/
 *.pcapng
 *.csv.decoded
 *.sqlite3
+
+# macOS Finder metadata
+.DS_Store

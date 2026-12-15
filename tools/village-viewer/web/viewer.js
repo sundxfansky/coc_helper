@@ -2,13 +2,13 @@ import { api, locale, t } from "./i18n.js";
 import {label as buildingLabel} from "./village-labels.js";
 import {handleDrawerKey, setupVillagePicker} from "./mode-nav.js";
 import {message} from "./preparation.js";
-import {groundStyle, positionLandscape} from "./landscapes.js";
+import {groundStyle, homeGround, positionLandscape} from "./landscapes.js";
 import {setupLibrary, setupCatalogue, showSource, layoutStats, orderedHomePlans} from "./village-library.js";
 import { FORMAT as EDITOR_FORMAT, projectFromScene, readProject, TRANSFER, SAVE_PREFIX, saveProject, exportProject } from "./village-model.js";
 import { defenseOrigin, defenseValue, inspectDefense, setDefenseScene } from "./defense-profile.js";
 import { placementBounds, isometricOrder, wallPoses, paintBase, makeLawnGrain, makeLawnTiles, markerColors, markerLabel } from "./village-depth.js";
 import { actorLayer, actorMotion } from "./battle-actors.js";
-import { battleClips, buildingClipKey } from "./battle-clips.js";
+import { battleClips, buildingClipKey, craftedAppearance } from "./battle-clips.js";
 import { battleEffects, shotArcs, muzzle, spellParticles } from "./battle-fx.js";
 import { activeSpellEffects, frozenSprite, groundZones, spellEffectAt, zoneColor } from "./spell-effects.js";
 
@@ -246,24 +246,31 @@ function drawGround() {
   const { left, top, right, bottom } = scene.board;
   const corners = quad(left, top, right - left, bottom - top);
   const surface = groundStyle("home", 0);
-  if (viewMode === "iso") paintBase(ctx, corners, halfTile.y, surface?.stone);
-  const play = scene.playArea;
   const grid = byId("show-grid").checked;
-  polygon(corners);
-  ctx.fillStyle = lawnTiles(Boolean(play), surface);
-  ctx.fill();
-  if (play) {
-    polygon(quad(play.left, play.top, play.right - play.left, play.bottom - play.top));
-    ctx.fillStyle = lawnTiles(false, surface);
+  const field = viewMode === "iso" && homeGround();
+  if (field) {
+    const xs = corners.map(p => p.x), ys = corners.map(p => p.y);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    ctx.drawImage(field, x, y, Math.max(...xs)-x, Math.max(...ys)-y);
+  } else {
+    if (viewMode === "iso") paintBase(ctx, corners, halfTile.y, surface?.stone);
+    const play = scene.playArea;
+    polygon(corners);
+    ctx.fillStyle = lawnTiles(Boolean(play), surface);
     ctx.fill();
+    if (play) {
+      polygon(quad(play.left, play.top, play.right - play.left, play.bottom - play.top));
+      ctx.fillStyle = lawnTiles(false, surface);
+      ctx.fill();
+    }
+    polygon(corners);
+    grassGrain ??= makeLawnGrain(worldContext);
+    ctx.fillStyle = grassGrain;
+    ctx.fill();
+    ctx.lineWidth = 1 / camera.fit;
+    ctx.strokeStyle = surface?.edge ?? "#d9e78f";
+    ctx.stroke();
   }
-  polygon(corners);
-  grassGrain ??= makeLawnGrain(worldContext);
-  ctx.fillStyle = grassGrain;
-  ctx.fill();
-  ctx.lineWidth = 1 / camera.fit;
-  ctx.strokeStyle = surface?.edge ?? "#d9e78f";
-  ctx.stroke();
   if (byId("show-deployment").checked) drawDeployment(corners);
   if (grid) {
     ctx.beginPath();
@@ -319,6 +326,9 @@ export function loadSpriteImage(image, url, failed) {
 
 function preloadSprites(objects) {
   const sprites = new Map(objects.flatMap(item => item.sprite ? [[item.sprite.url, item.sprite]] : []));
+  for (const sprite of sprites.values()) {
+    if (sprite.bodyUrl) sprites.set(sprite.bodyUrl, { fixedCrop: true });
+  }
   const pending = [];
   for (const [url, sprite] of sprites) {
     let record = images.get(url);
@@ -512,6 +522,7 @@ function paintPlacement(scenery, item, image, x, y, width, height) {
     const value = item.defense ? defenseValue(item) : null;
     const clip = buildingClipKey(item, value, replayDefenseSprites.has(item.id));
     const placement = item.kind === "building" ? scenerySettings(item, value) : null;
+    if (clip && item.sprite?.bodyUrl) box.body = spriteImage(item.sprite.bodyUrl);
     scenery.push({ id: item.id, box, clip, placement, depth: item.x + item.y + ((item.width ?? 1) + (item.height ?? 1)) / 2 });
   } else paintReplaySprite(image, x, y, width, height, buildingSpellEffects.get(item.id));
   hitBoxes.set(item.id, box);
@@ -755,12 +766,7 @@ function updateDefenseVisuals() {
       const mode = typeof value === "string" ? value : value?.mode;
       const choices = item.defense.sprites;
       sprite = (value?.ammo === 0 ? choices?.[`${mode}_empty`] : undefined) ?? choices?.[mode] ?? sprite;
-      const crafted = item.defense.crafted?.[value?.id];
-      if (crafted) {
-        const upgrades = value.levels.reduce((sum, level) => sum + level - 1, 0);
-        const stage = crafted.thresholds.filter(value => value <= upgrades).length;
-        sprite = crafted.sprites[stage] ?? sprite;
-      }
+      sprite = craftedAppearance(item, value)?.sprite ?? sprite;
     }
     if (sprite?.url !== item.sprite?.url) {
       item.sprite = sprite;
@@ -818,6 +824,12 @@ let spellPreview;
 let spellCursor;
 const motion = actorMotion();
 const clips = battleClips(renderSoon, undefined, undefined, invalidateWorld);
+const villageMotion = document.documentElement.dataset.nativeBuild === "190032019";
+let villageTimer;
+if (villageMotion) {
+  document.addEventListener("visibilitychange", renderSoon);
+  document.addEventListener("playground-motion", renderSoon);
+}
 let motionEvents;
 export function setMotionEvents(events) {
   motionEvents = events;
@@ -833,6 +845,7 @@ function stopCelebration() {
 export function setAnimationVisibility(visible) {
   if (!visible) stopCelebration();
   clips.setVisible(visible);
+  if (villageMotion) renderSoon();
 }
 
 export function setBattleAnimations(enabled, tickMs, paused = false, destruction = true) {
@@ -875,6 +888,13 @@ export function setBattleArt(catalogue) {
 export function trackProjectileArcs(frames, tickMs, live = false) {
   if (!live || !frames?.length) arcs.clear();
   arcs.observe(frames, battleArt.projectiles, tickMs, live);
+  const shots = new Set();
+  for (const [, rows] of frames ?? []) for (const [, type] of rows) {
+    for (const url of battleArt.projectiles?.[type]?.urls ?? []) {
+      if (!images.has(url)) shots.add(url);
+    }
+  }
+  if (shots.size) preloadReplayPortraits([...shots])?.then(renderSoon);
 }
 
 export function animatingBattle() {
@@ -967,7 +987,7 @@ function drawCombatEffects(actors, animated) {
     return { source, target };
   }
   fx.draw(ctx, visualTick, { project, scale: camera.scale, plan, animated, arcs, projectiles: replayProjectiles, beams: replayBeams,
-    actorAnchor, beamAnchor, projectileInfo: type => battleArt.projectiles?.[type], effects: effectsEnabled });
+    actorAnchor, beamAnchor, sprite: spriteImage, projectileInfo: type => battleArt.projectiles?.[type], effects: effectsEnabled });
 }
 
 export function setReplayProjectiles(rows) {
@@ -1225,7 +1245,11 @@ export function preloadReplayPortraits(portraits) {
   return preloadSprites(portraits.map(url => ({ sprite: { url } })));
 }
 
-export function setReplayFrame(frames, events) {
+export function primeReplayClips(actors) {
+  return clips.prime(actors);
+}
+
+export function setReplayFrame(frames, events, seeking = false) {
   let redraw = false;
   let worldChanged = false;
   let wallsChanged = false;
@@ -1234,7 +1258,8 @@ export function setReplayFrame(frames, events) {
     if (fx.active(visualTick)) renderSoon();
     motion.reset();
     if (celebration) setBattleAnimations(false);
-    clips.reset();
+    clips.reset(seeking);
+    if (villageMotion && !seeking) renderSoon();
     motionEvents = undefined;
     arcs.clear();
     fx.reset();
@@ -1292,19 +1317,24 @@ export function setReplayFrame(frames, events) {
 }
 
 function draw() {
+  clearTimeout(villageTimer);
+  villageTimer = undefined;
   const { width, height } = screen;
   if (!width || !height) return;
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   ctx.clearRect(0, 0, width, height);
   if (!scene) return;
   const animated = clips.ready(viewMode === "iso");
+  const preview = clips.villageReady(villageMotion && viewMode === "iso" && !scene.recorded &&
+    !document.hidden && document.documentElement.dataset.motion !== "reduced");
+  const previewTime = preview ? performance.now() : 0;
   if (animated) clips.observe(visualTick, placements, replayActors?.positions ? replayActors.tracks : null, {
     events: motionEvents, arcs,
     defenses: replayDefenses, idFor: defensePlacementId, beams: replayBeams, spells: replaySpells,
     setting: item => item.defense && defenseValue(item), destroyed: replayDestroyed,
     projectiles: replayProjectiles, recallPossible: Boolean(replayActors?.positions && replayActors.recallPossible?.(visualTick)),
   });
-  const layered = animated || (viewMode === "iso" && Boolean(replayActors?.positions && replayActors.rows.length));
+  const layered = preview || animated || (viewMode === "iso" && Boolean(replayActors?.positions && replayActors.rows.length));
   if (!world || layered !== Boolean(world.scenery)) {
     world = renderWorld(layered);
     updateBoardHover();
@@ -1341,11 +1371,33 @@ function draw() {
     const paintScenery = ({ id, box, clip, placement }) => {
       if (box.x > right || box.y > bottom || box.x + box.width < left || box.y + box.height < top) return;
       const effect = buildingSpellEffects.get(id);
-      const image = animated && placement && clips.building(clip, id, visualTick, effect === frozenSprite, placement);
+      const crew = box.body && clips.crew(clip, id, preview ? previewTime : visualTick, effect === frozenSprite);
+      const image = (!box.body || crew) && (preview ? clip && clips.villageFrame(clip, id, previewTime) :
+        animated && placement && clips.building(clip, id, visualTick, effect === frozenSprite, placement));
+      // One timer for all visible loops. Image decode requests the first draw.
+      if (preview && !villageTimer && (image || crew?.some(pose => pose.moving))) villageTimer = setTimeout(renderSoon, 75);
       const shot = animated && placement && !placement.empty && effect !== frozenSprite && clips.recoil(id, visualTick);
-      if (shot) muzzle(ctx, box, placement.name, shot, () =>
-        paintReplaySprite(image || box.image, box.x, box.y, box.width, box.height, effect));
-      else paintReplaySprite(image || box.image, box.x, box.y, box.width, box.height, effect);
+      const paint = () => {
+        if (image?.rest) {
+          const [x, y, w, h] = image.rest;
+          const sx = box.width / w, sy = box.height / h;
+          paintReplaySprite(image, box.x - x * sx, box.y - y * sy, image.width * sx, image.height * sy, effect);
+        } else paintReplaySprite(image || (crew ? box.body : box.image), box.x, box.y, box.width, box.height, effect);
+        if (!crew) return;
+        ctx.save();
+        ctx.translate(box.x, box.y);
+        ctx.scale(box.width / box.body.width, box.height / box.body.height);
+        for (const pose of crew) {
+          const { image, x, y, flip, scale } = pose;
+          const w = image.width * scale, h = image.height * scale;
+          if (flip) ctx.scale(-1, 1);
+          paintReplaySprite(image, flip ? -x - w : x, y, w, h, effect);
+          if (flip) ctx.scale(-1, 1);
+        }
+        ctx.restore();
+      };
+      if (shot) muzzle(ctx, box, placement.name, shot, paint);
+      else paint();
     };
     if (actors && replayActors.positions) actors.draw(world.scenery ?? [], paintScenery);
     else if (world.scenery) world.scenery.forEach(paintScenery);
@@ -1492,7 +1544,9 @@ function inspect(item) {
   byId("inspection").hidden = !item;
   byId("clear-selection").hidden = !item;
   if (item) {
-    byId("inspection-name").textContent = item.defense?.role === "crafting_station"
+    const crafted = item.defense?.crafted && defenseValue(item);
+    const appearance = craftedAppearance(item, crafted);
+    byId("inspection-name").textContent = appearance ? t(`defense_crafted_${appearance.id}`) : item.defense?.role === "crafting_station"
       ? t("defense_crafting_station_name") : buildingLabel(item.name,pageLanguage);
     const shown = (viewMode === "iso" ? activeWallSprites.get(item.id) : undefined) ??
       replayDefenseSprites.get(item.id) ?? item.sprite;
@@ -1509,7 +1563,7 @@ function inspect(item) {
     if (viewMode === "plan") fields.push(["type", t(planLabels[planCategory(item)])]);
     if (item.supercharge) fields.push(["lightning_level", item.supercharge]);
     const health = replayHealth.get(item.id);
-    const crafted = item.defense?.crafted && defenseValue(item);
+    if (appearance) fields.splice(1, 0, ["defense_crafting_stage", appearance.stage]);
     const hitpoints = item.defense?.crafted?.[crafted?.id]?.hitpoints?.[crafted?.levels?.[0] - 1] ?? item.hitpoints;
     if (health) fields.splice(1, 0, ["hit_points", `${health.hp.toLocaleString(locale)} / ${health.maxHp.toLocaleString(locale)}`]);
     else if (hitpoints != null) fields.splice(1, 0, ["hit_points", hitpoints.toLocaleString(locale)]);
@@ -2119,6 +2173,26 @@ function visitPublicPlan(kind,id) {
   location.assign("/village-editor?"+new URLSearchParams({lang:pageLanguage,type:kind,play:"1",plan:id}));
 }
 const previewOnly = document.documentElement.hasAttribute("data-preview");
+const macHost = document.documentElement.hasAttribute("data-mac");
+if (macHost) {
+  const bar = document.querySelector(".preview-label");
+  bar.replaceChildren();
+  function addAction(id, title, click) {
+    const button = document.createElement("button");
+    button.id = id;
+    button.textContent = title;
+    button.onclick = click;
+    bar.append(button);
+    return button;
+  }
+  addAction("mac-edit", "编辑阵型", () => byId("edit-layout").click());
+  addAction("mac-check", document.documentElement.hasAttribute("data-intl") ? "国际服血量 · 18 本近似验证" : document.documentElement.hasAttribute("data-cn") ? "国服血量 · 18 本近似验证" : "18 本近似验证", () => {
+    try { sessionStorage.setItem("mac-project", JSON.stringify(currentProject())); }
+    catch { fileNotice(t("ve_storage"), true); return; }
+    location.assign("/lab");
+  });
+  addAction("mac-library", "我的阵型", () => byId("library").click());
+}
 if (!previewOnly) setupVillagePicker();
 byId("village-type").addEventListener("change", event => {
   const kind = event.target.value;
@@ -2129,6 +2203,12 @@ byId("village-type").addEventListener("change", event => {
   }
 });
 function setFileActions(enabled) {
+  if (macHost) {
+    const ready = document.documentElement.hasAttribute("data-check");
+    byId("mac-edit").disabled = !enabled;
+    byId("mac-check").disabled = !ready || !enabled || scene?.generation?.target_town_hall_level !== 18;
+    byId("mac-check").title = ready ? "仅限 18 本，使用 CoC-AI 计算，不是原版引擎" : "请先构建 mac-check";
+  }
   for (const id of ["save", "export", "edit-layout"]) byId(id).disabled = !enabled;
 }
 function currentProject() {
@@ -2206,7 +2286,7 @@ function openEditorHome(project, origin="draft", savedId=null, fromEditor=false)
   loadScene(true);
 }
 async function startVillage() {
-  if (previewOnly) return loadCatalogue();
+  if (previewOnly && !macHost) return loadCatalogue();
   const query = new URLSearchParams(location.search);
   const requested=query.get("layout");
   if(requested) {

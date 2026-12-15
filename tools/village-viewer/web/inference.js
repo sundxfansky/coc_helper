@@ -2,7 +2,7 @@ import {markerLabel} from "./village-depth.js";
 import {armyLabel,englishName} from "./village-labels.js";
 import {readDisplay, saveDisplay} from "./settings.js";
 import {bottomTroops,showBattleScore,troopBar} from "./battle-ui.js";
-import { closeRecordingVillage, compactPanels, getReplayInput, loadSpriteImage, preloadReplayPortraits, refreshReplayActors, setDeploymentMode, setDeploymentPlan,
+import { closeRecordingVillage, compactPanels, getReplayInput, loadSpriteImage, preloadReplayPortraits, primeReplayClips, refreshReplayActors, setDeploymentMode, setDeploymentPlan,
   setReplayActors, setReplayBeams, setReplayDefenses, setReplayFrame, setReplayProjectiles, setReplaySpells, setSpellPreview,
   showRecordingVillage, setBattleArt, setBattleClock, setBattleAnimations, setAnimationVisibility, setBuildingVisibility,
   finishBattleAnimations, animatingBattle, trackProjectileArcs, setMotionEvents } from "./viewer.js";
@@ -57,6 +57,10 @@ const reserveUnits = document.getElementById("replay-reserve-units");
 const reserveCount = document.getElementById("replay-reserve-count");
 const clock = document.getElementById("replay-clock");
 const time = document.getElementById("replay-time");
+const nativeViewer = document.documentElement.dataset.nativeBuild === "190032019";
+const nativeHelp = document.getElementById("native-help");
+const seek = document.getElementById("replay-seek");
+const pauseReplay = document.getElementById("replay-pause");
 const deployment = document.getElementById("replay-deployment");
 const result = document.getElementById("replay-result");
 const layerOptions = document.getElementById("replay-layers");
@@ -470,6 +474,11 @@ function updateLaunch() {
   const locked = playing || liveStarting;
   const reviewing = Boolean(importedReplay);
   const hasRecording = Boolean(liveState?.recordingAvailable);
+  if (nativeViewer) {
+    nativeHelp.hidden = reviewing || Boolean(activeReplay) || hasRecording || !result.hidden;
+    nativeHelp.textContent = !interactive ? "选兵后点击地图边缘安排下兵，再运行战斗。" :
+      locked ? "选兵后点击地图边缘，长按可连续下兵。" : `点击 ${t("live_start")} 进入侦察，首次下兵后开战。`;
+  }
   const showingReserve = !replayReserve.hidden;
   planner.hidden = !ready || interactive || reviewing || showingReserve;
   document.getElementById("deployment-heading").hidden = interactive ? locked || reviewing || showingReserve : planner.hidden;
@@ -554,6 +563,9 @@ function resetReplay() {
   restore.hidden = true;
   finalResult.hidden = true;
   finalResult.onclick = null;
+  seek.oninput = pauseReplay.onclick = null;
+  seek.hidden = pauseReplay.hidden = true;
+  time.hidden = false;
   progress.hidden = true;
   replayStrip.hidden = true;
   replayReserve.hidden = true;
@@ -1239,7 +1251,7 @@ function replayReserveTimeline(inventory) {
 
 async function playReplay(replay, responseMs, file, controller) {
   const { result: score, orderCount } = replay;
-  const updateReserve = replayReserveTimeline(replay.inventory);
+  let updateReserve = replayReserveTimeline(replay.inventory);
   const settings = displaySettings();
   const markerPortraits = new Map();
   setBuildingVisibility(true,true);
@@ -1273,9 +1285,21 @@ async function playReplay(replay, responseMs, file, controller) {
   const canAnimate = hasBattleClips && !settings.instant && replay.visualization.capture !== "final" &&
     replay.visualization.layers.some(layer => ["actors", "defenses", "destruction", "health"].includes(layer));
   setBattleAnimations(canAnimate, replay.tickMs, false, replay.visualization.layers.includes("destruction"));
+  if (canAnimate && nativeViewer && positions) {
+    await primeReplayClips(actorStyle.portraits.keys());
+    if (activeReplay !== controller) return;
+  }
   setMotionEvents(events);
   if (replay.projectileFrames) trackProjectileArcs(replay.projectileFrames, replay.tickMs);
   time.max = score.finalTick * replay.tickMs;
+  const scrub = nativeViewer && !settings.instant && replay.visualization.capture === "timeline" && time.max > 0;
+  if (scrub) {
+    seek.max = time.max;
+    seek.step = replay.tickMs;
+    seek.hidden = pauseReplay.hidden = false;
+    time.hidden = true;
+    pauseReplay.textContent = t("live_pause");
+  }
   stripProgress.max = time.max;
   stripProgress.value = 0;
   stripProgress.hidden = false;
@@ -1310,6 +1334,7 @@ async function playReplay(replay, responseMs, file, controller) {
     replayDrawn = replay.frames.length > 0 || Boolean(replay.actorFrames?.at(-1)?.[1].length || replay.defenseFrames?.at(-1)?.[1].length);
     restore.hidden = !replayDrawn;
     result.hidden = false;
+    pauseReplay.hidden = true;
     finalResult.hidden = true;
     finalResult.onclick = null;
     activeReplay = null;
@@ -1319,7 +1344,34 @@ async function playReplay(replay, responseMs, file, controller) {
 
   let sample = 0;
   const timeline = replay.scoreFrames ?? [];
-  activePlayback = replayPlayback(replay, settings, {
+  function pause(paused) {
+    const label = t(paused ? "live_paused" : "replay_running");
+    showStatus(label);
+    document.getElementById("trial-stage").textContent = label;
+    pauseReplay.textContent = t(paused ? "live_resume" : "live_pause");
+    setBattleAnimations(canAnimate, replay.tickMs, paused, replay.visualization.layers.includes("destruction"));
+  }
+  const playback = replayPlayback(replay, settings, {
+    pause,
+    reset(paused) {
+      if (!activePlayback) {
+        activePlayback = playback;
+        activeReplay = controller;
+        result.hidden = restore.hidden = true;
+        finalResult.hidden = stripProgress.hidden = pauseReplay.hidden = false;
+        finalResult.onclick = playback.finish;
+        replayStrip.hidden = false;
+        showStatus(t("replay_running"));
+        updateLaunch();
+      }
+      sample = 0;
+      updateReserve = replayReserveTimeline(replay.inventory);
+      deployment.textContent = t("replay_orders_count", { count: orderCount });
+      setReplayFrame(null, undefined, true);
+      pause(paused);
+      setMotionEvents(events);
+      if (replay.projectileFrames) trackProjectileArcs(replay.projectileFrames, replay.tickMs);
+    },
     clock: (tick, done) => setBattleClock(tick, !done && replayEffects.checked && !replayEffects.disabled),
     animating: animatingBattle,
     defenses(rows) {
@@ -1360,8 +1412,9 @@ async function playReplay(replay, responseMs, file, controller) {
       updateReserve(elapsed / replay.tickMs);
       while (timeline[sample+1]?.[0] <= elapsed / replay.tickMs) sample++;
       const [,percent,stars] = timeline[sample] ?? [];
-      showBattleScore(t("replay_running"), percent, stars, formatLiveClock(Math.max(0, Math.ceil((duration-elapsed)/1000))));
+      showBattleScore(t(playback.paused ? "live_paused" : "replay_running"), percent, stars, formatLiveClock(Math.max(0, Math.ceil((duration-elapsed)/1000))));
       time.value = elapsed;
+      if (scrub) seek.value = elapsed;
       stripProgress.value = elapsed;
       const displayedTime = `${Math.floor(elapsed / 1000)} / ${Math.floor(duration / 1000)} s`;
       if (clock.textContent !== displayedTime) clock.textContent = displayedTime;
@@ -1369,6 +1422,16 @@ async function playReplay(replay, responseMs, file, controller) {
     },
     finish,
   });
+  activePlayback = playback;
+  if (scrub) {
+    pauseReplay.onclick = () => playback.paused ? playback.resume() : playback.pause();
+    seek.oninput = () => {
+      const target = seek.valueAsNumber;
+      playback.pause();
+      playback.seek(target);
+      playback.update(displaySettings());
+    };
+  }
   finalResult.onclick = activePlayback.finish;
   updateLaunch();
   activePlayback.start();
@@ -1766,4 +1829,5 @@ input.addEventListener("change", async () => {
   }
 });
 
-if (requestedArmy && toggle.getAttribute("aria-expanded") !== "true") toggle.click();
+if (nativeViewer) document.querySelector(".native-version").hidden = false;
+if ((requestedArmy || (nativeViewer && matchMedia("(min-width: 1100px)").matches)) && toggle.getAttribute("aria-expanded") !== "true") toggle.click();

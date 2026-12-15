@@ -7,6 +7,8 @@ library in local resident workers. Each worker loads its tables once and
 holds one battle context at a time. The web application and Python clients
 use the same workers.
 
+For this Mac checkout, [the separate 19.32.18 Android x86-64 adapter](../../macos/Docker国际服验证.md) runs Home Village tests with `./检查国际服Docker.command`. The default bundle below still targets 19.32.4.
+
 ## First combat
 
 Use Python 3.11 or later, Android NDK r30 and the
@@ -150,6 +152,43 @@ The earlier ARM64 client-assisted reference runner remains available with
 its own build profile in [`build.ps1`](build.ps1) and
 [`inspect_document.py`](inspect_document.py).
 
+## ARM64 protocol worker (local port; no APK required)
+
+```sh
+python3 -B tools/clash-replay/clash_sim.py --worker-dir .tools/worker-arm64 \
+    --abi arm64-v8a --ndk "$NDK"
+```
+
+This builds only the Android ARM64 executable. It does **not** build a CN battle engine or change the pinned `--bundle` path. `replay-worker --probe` on Android checks for a trusted external ARM64 `libclash_sim.so` implementing the public [C API](clash_sim.h) beside the worker or in its `lib/` directory. The probe loads the provider but does not call its initialization function. Do not use an APK's `libg.so` as this provider. Exit 2 means the provider is absent or incompatible. Even a complete symbol set does not verify provider behavior or a game version.
+
+To exercise the protocol on a clean offline arm64-v8a AVD named `WorkerOnly35`, run `python3 -B tools/clash-replay/tests/check_arm_worker.py --ndk "$NDK" --adb "$ADB" --serial "$SERIAL"`. Its temporary test library rejects every simulation with status 501 and is never distributed with the worker. No game installation or account is used.
+
+### CN 19.100.1 input preparation (not a combat provider)
+
+`python3 -B tools/clash-replay/prepare_cn_runtime.py --apk "$APK" --output .tools/cn-inputs/191000001`
+prepares a fresh local input directory, with a separate exact CN effect-index check.
+It does not provide a worker adapter. See [the comparison and load tests](../../macos/ARM64独立验收.md).
+
+### ARM64 result-only mode
+
+`replay-worker --score-only --probe` checks just `clash_initialize` and `clash_run`.
+`replay-worker --score-only <library> <assets>` initializes the external provider once.
+The worker advertises `scoreOnly: true` and accepts `INFO`, `RUN <bytes> 0` followed
+by the exact document bytes, and `QUIT`. It never forwards live or visual requests.
+`ReplayPool(1, worker_command=...)` supports this subset via `run` and `run_many`.
+The existing x86-64 worker does not use this path.
+
+[arm_score.py](arm_score.py) checks a pinned CN runtime and a separate reference locally;
+only `--serial` requests an execution. No game application is started. A passing preflight
+is not a verified simulation. The separate CoC-AI control uses an explicit test marker
+and cannot serve as a CN runtime. See [setup, checks and limitations](../../macos/ARM64独立验收.md).
+
+For an optional Android application-context test, [check_android_host.py](tests/check_android_host.py)
+uses a temporary, permission-free instrumentation package on the dedicated offline test AVD.
+It does not install the game. It measures library loading, not combat. The separate
+[offline export check](tests/check_score_exports.py) looks for the project's two public score
+names only. The stock library is not expected to implement the project's wrapper API.
+
 ## Benchmark and training example
 
 Once the launcher has restored the matching data, run the benchmark or learning example.
@@ -165,3 +204,13 @@ See the [published measurements](../../docs/performance.md) for the command
 with a separately prepared bundle and Android userland archive.
 The [training example](rl_example.py) runs two native environments and
 computes a reward from building health and stars.
+
+### CN full trace verification (no client, no model fallback)
+
+Use `arm_score.py --trace NEW_FILE --reference-sha256 PIN` in addition to the
+trusted runtime and reference options. This requests the full visual/live worker
+ABI, not the score-only protocol. Without `--serial` it is a local preflight only.
+With a serial, the verifier compares sampled building and actor frames in a batch
+run and two live runs separated by reset. An independent score match is not a
+frame match; the latter requires separate expected frames in the pinned input.
+[Procedure and current evidence](../../macos/ARM64独立验收.md#原生路径的整局与分步核对).

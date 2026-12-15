@@ -2,7 +2,7 @@ import {districtTerrain} from "./village-terrain.js";
 
 // Coordinates are always measured from the first buildable tile, not the deployment rim.
 export const FORMAT = "clash-playground-village";
-export const KINDS = ["home", "builder", "capital"];
+export const KINDS = globalThis.document?.documentElement?.hasAttribute?.("data-mac") ? ["home"] : ["home", "builder", "capital"];
 export const TRANSFER = "playground:editor:transfer";
 export const EDITOR_DRAFT = "playground:editor:draft:";
 export const SAVE_PREFIX = "playground:editor:save:";

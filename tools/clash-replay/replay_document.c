@@ -1,5 +1,6 @@
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include "clash_sim.h"
 
 // Android function pointers keep the System V ABI in a Windows x64 host.
@@ -16,7 +17,8 @@ enum { MONOTONIC_CLOCK = 1 };
 #define COC_CLIENT_BUILD 180600006
 #endif
 
-#if COC_CLIENT_BUILD == 190032005
+#if COC_CLIENT_BUILD == 190032005 || COC_CLIENT_BUILD == 190032019
+#define REPLAY_LAYOUT_19_32 1
 enum { AVATAR_SIZE = 0x4c0, CONTEXT_SIZE = 0xa8, CONTEXT_WORLD = 0x18,
        SCORE_DESTRUCTION = 0x1f8, SCORE_FINALIZED = 0x1e2, PLACE_ATTACKER = 0x1f1a,
        BUILDING_LEVEL = 0x158, REDEPLOY_RECALL = 0x1e50 };
@@ -365,7 +367,7 @@ static void *load_command(const GameReplayApi *api, int32_t type, const GameObje
     return command;
 }
 
-#if COC_CLIENT_BUILD == 190032005
+#ifdef REPLAY_LAYOUT_19_32
 static const void *recall_donation_field(const GameReplayApi *api, const GameObject *payload) {
     GameString key;
     api->json.string_from_cstr(&key, "a");
@@ -409,7 +411,7 @@ static enum ReplayDocumentStatus build_commands(
         if (type < 0 || !payload) {
             return REPLAY_DOCUMENT_INVALID_COMMANDS;
         }
-#if COC_CLIENT_BUILD == 190032005
+#ifdef REPLAY_LAYOUT_19_32
         if (type == REDEPLOY_RECALL && !valid_recall_payload(api, payload)) {
             return REPLAY_DOCUMENT_INVALID_COMMANDS;
         }
@@ -462,6 +464,30 @@ static enum ReplayDocumentStatus prepare_input(
         return REPLAY_DOCUMENT_INVALID_GLOBALS;
     }
 
+#if COC_CLIENT_BUILD == 190032019
+    // The 19.32.18 loader requires an explicit Hero Hall roster, even when empty.
+    GameArray *buildings = get_array(&api->json, level, "buildings");
+    for (int32_t i = 0; buildings && i < buildings->count; ++i) {
+        GameObject *row = buildings->items[i];
+        if (!row || ((int32_t (COC_ABI *)(void *))vtable(row)[2])(row) != 2) {
+            return REPLAY_DOCUMENT_PREPARATION_FAILED;
+        }
+        if (get_integer(get_number(&api->json, row, "data"), -1) == 1000071) {
+            const GameNumber *count = get_number(&api->json, row, "numHeroes");
+            if (!count || count->uses_float || count->integer_value < 0 || count->integer_value > 4) {
+                return REPLAY_DOCUMENT_PREPARATION_FAILED;
+            }
+            for (int32_t slot = 0; slot < count->integer_value; ++slot) {
+                char key[] = "hero0";
+                key[4] += slot;
+                const GameObject *hero = get_object(&api->json, row, key);
+                if (!hero || !get_number(&api->json, hero, "hero_global_id")) {
+                    return REPLAY_DOCUMENT_PREPARATION_FAILED;
+                }
+            }
+        }
+    }
+#endif
     result->stage = REPLAY_BUILD_VILLAGE;
     input->village = api->allocate_object(0x78);
     api->construct_village(input->village);
@@ -518,7 +544,7 @@ static int64_t microseconds_between(GameTime start, GameTime end) {
 }
 
 static void *active_objects(void *world) {
-#if COC_CLIENT_BUILD == 190032005
+#ifdef REPLAY_LAYOUT_19_32
     int32_t side = read_integer(world, 0x490);
     if (side < 0 || side > 1) return NULL;
     return read_pointer(world, 0x68 + 8 * (size_t)side);
@@ -591,7 +617,7 @@ static void snapshot_buildings(const GameReplayApi *api, void *world, ReplaySnap
     }
 }
 
-#if COC_CLIENT_BUILD == 190032005
+#ifdef REPLAY_LAYOUT_19_32
 static int actor_awaits_redeployment(const uint8_t *actor) {
     return actor[0x194] && !actor[0x195];
 }
@@ -599,7 +625,7 @@ static int actor_awaits_redeployment(const uint8_t *actor) {
 
 static int32_t visible_vector(void *vector);
 
-#if COC_CLIENT_BUILD == 190032005
+#ifdef REPLAY_LAYOUT_19_32
 /* Only resolve an action target through the current world's validated
  * building/actor lists. Never dereference a stale or unrelated lock. */
 static int32_t action_target_id(void *object, void **buildings, int32_t building_count,
@@ -654,7 +680,7 @@ static void snapshot_mobile(const GameReplayApi *api, void *world, ClashActorFra
     if (!frame->actors) {
         return;
     }
-#if COC_CLIENT_BUILD == 190032005
+#ifdef REPLAY_LAYOUT_19_32
     void *building_vector = visuals ? read_pointer(home, 0) : NULL;
     int32_t building_count = visuals ? visible_vector(building_vector) : 0;
     void **buildings = building_count ? read_pointer(building_vector, 0) : NULL;
@@ -667,7 +693,7 @@ static void snapshot_mobile(const GameReplayApi *api, void *world, ClashActorFra
         if (!data) {
             continue;
         }
-#if COC_CLIENT_BUILD == 190032005
+#ifdef REPLAY_LAYOUT_19_32
         if (offset == 8 && only_alive && actor_awaits_redeployment(object)) {
 #ifdef CLASH_SIM_LIBRARY
             if (visuals && exit_observer) exit_observer(frame->tick, read_integer(object, 0x30), CLASH_RECALLED);
@@ -683,7 +709,7 @@ static void snapshot_mobile(const GameReplayApi *api, void *world, ClashActorFra
 #endif
             continue;
         }
-#if COC_CLIENT_BUILD == 190032005
+#ifdef REPLAY_LAYOUT_19_32
         if (visuals) {
             int32_t team = health ? read_integer(health, 0x14) : -1;
             int32_t level = read_integer(object, 0x140);

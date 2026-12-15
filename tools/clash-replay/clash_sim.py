@@ -1,4 +1,6 @@
-"""Resident Android x86-64 simulation workers and a local Python API."""
+"""Android replay workers and a local Python API. The built-in bridge targets x86-64."""
+
+from __future__ import annotations
 
 import json
 import os
@@ -19,6 +21,9 @@ from run_standalone import (
 
 
 DEFAULT_ADB = TOOLS / "layout-benchmark-platform-tools/platform-tools/adb.exe"
+if sys.platform == "darwin":
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or Path.home() / "Library/Android/sdk"
+    DEFAULT_ADB = Path(sdk) / "platform-tools/adb"
 DEFAULT_NDK = TOOLS / "android-ndk-r30"
 DEFAULT_LIBRARIES = LAB / "standalone-libs"
 MAX_TICKS = 11_250
@@ -65,14 +70,35 @@ def _build_payload(payload, ndk, libraries):
     build_worker(payload, ndk=ndk, library_dir=lib)
 
 
-def build_worker(destination, *, ndk=DEFAULT_NDK, library_dir=None):
-    """Compile only the project's worker and bridge, without game files."""
+def build_worker(destination, *, ndk=DEFAULT_NDK, library_dir=None, abi="x86_64", client_build=None):
+    """Compile the protocol worker. Only x86-64 ships a built-in engine adapter."""
+    if abi not in ("x86_64", "arm64-v8a"):
+        raise ValueError(f"Unsupported Android ABI: {abi}")
+    if client_build is not None and (abi != "x86_64" or client_build not in (190032005, 190032019)):
+        raise ValueError("Unsupported built-in client build or ABI.")
+    if abi == "arm64-v8a" and library_dir is not None:
+        raise ValueError("The ARM64 worker requires a separate compatible bridge, not an x86-64 bundle.")
     destination = Path(destination).resolve()
+    library_dir = destination if library_dir is None else Path(library_dir).resolve()
+    if client_build == 190032019:
+        protected = (SOURCE / "bin/android-x86_64", SOURCE.parents[1] / "macos/builds/nathannt")
+        if any(path in protected or (path / "apk-sha256").exists() for path in (destination, library_dir)):
+            raise ValueError("Use a separate directory for the 19.32.18 bridge.")
     destination.mkdir(parents=True, exist_ok=True)
-    library_dir = destination if library_dir is None else Path(library_dir)
-    host = "windows-x86_64/bin/clang.exe" if sys.platform == "win32" else "linux-x86_64/bin/clang"
+    host = {"win32": "windows-x86_64/bin/clang.exe", "darwin": "darwin-x86_64/bin/clang"}.get(
+        sys.platform, "linux-x86_64/bin/clang")
     clang = Path(ndk) / "toolchains/llvm/prebuilt" / host
+    if abi == "arm64-v8a":
+        # Do not overwrite a known bundle or the released, tracked x86-64 executable.
+        if (destination / "apk-sha256").exists() or destination == (SOURCE / "bin/android-x86_64").resolve():
+            raise ValueError("Use a separate directory for the ARM64 worker.")
+        command([str(clang), "--target=aarch64-linux-android29", "-O2", "-Wall", "-Wextra", "-Werror",
+                 "-DCLASH_EXTERNAL_BRIDGE", "-fPIE", "-pie", str(SOURCE / "replay_worker.c"),
+                 "-Wl,-rpath,$ORIGIN:$ORIGIN/lib", "-ldl", "-o", str(destination / "replay-worker")])
+        return destination
     flags = [str(clang), "--target=x86_64-linux-android29", "-O2", "-Wall", "-Wextra", "-Werror"]
+    if client_build is not None:
+        flags.append(f"-DCOC_CLIENT_BUILD={client_build}")
     command([*flags, "-fPIC", "-shared", "-DCLASH_SIM_LIBRARY", str(SOURCE / "standalone_replay.c"),
              "-ldl", "-o", str(library_dir / "libclash_sim.so")])
     command([*flags, "-fPIE", "-pie", str(SOURCE / "replay_worker.c"), f"-L{library_dir}",
@@ -112,6 +138,7 @@ class _Worker:
             if hello.get("version") != 1:
                 raise SimulationError("Unexpected resident worker protocol.")
             self.pid = hello["pid"]
+            self.score_only = hello.get("scoreOnly") is True
             self.view_version = hello.get("viewVersion")
             self.district_version = hello.get("districtReplayVersion")
             self.actors_version = hello.get("actorsVersion")
@@ -315,6 +342,7 @@ class ReplayPool:
                 futures = [executor.submit(self._new_worker) for _ in range(self.workers)]
                 for future in futures:
                     self._idle.put(future.result())
+            self.score_only = any(worker.score_only for worker in self._workers)
             self.actor_frames_available = all(worker.actors_version == 1 for worker in self._workers)
             self.actor_visuals_available = all(worker.actor_visuals_version == 1 for worker in self._workers)
             self.visual_samples = min(worker.visual_samples for worker in self._workers)
@@ -419,6 +447,8 @@ class ReplayPool:
         data = encode_document(document)
         ticks = tuple(ticks)
         actor_ticks = tuple(actor_ticks)
+        if self.score_only and (ticks or actor_ticks or view or actor_health or projectiles or spells or defenses or actor_visuals):
+            raise ValueError("The score-only worker cannot capture observations.")
         if actor_visuals and not actor_ticks:
             raise ValueError("Actor visuals require actor ticks.")
         limit = self.visual_samples if actor_visuals and (not ticks or ticks == actor_ticks) else MAX_FRAMES
@@ -459,6 +489,8 @@ class ReplayPool:
 
     @contextmanager
     def session(self, document):
+        if self.score_only:
+            raise SimulationError("The score-only worker cannot open a live session.")
         data = encode_document(document)
         with self._lease() as worker:
             session = None
@@ -484,14 +516,24 @@ class ReplayPool:
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Build the Android x86-64 replay worker or a bundle for local use.")
+    parser = argparse.ArgumentParser(description="Build an Android replay worker or the pinned x86-64 game bundle.")
     output = parser.add_mutually_exclusive_group(required=True)
     output.add_argument("--bundle", type=Path, help="new bundle directory with local game data")
-    output.add_argument("--worker-dir", type=Path, help="build only replay-worker and libclash_sim.so")
+    output.add_argument("--worker-dir", type=Path, help="build worker; includes the built-in bridge on x86-64 only")
+    parser.add_argument("--abi", choices=("x86_64", "arm64-v8a"), default="x86_64",
+                        help="ARM64 builds a worker for an external clash_sim.h provider, not a game engine")
+    parser.add_argument("--client-build", type=int, choices=(190032005, 190032019),
+                        help="Select an x86-64 --worker-dir layout. Default 190032005.")
     parser.add_argument("--ndk", type=Path, default=DEFAULT_NDK)
     parser.add_argument("--libraries", type=Path, default=DEFAULT_LIBRARIES)
     args = parser.parse_args()
+    if args.client_build and (not args.worker_dir or args.abi != "x86_64"):
+        parser.error("--client-build requires --worker-dir and x86_64")
     if args.worker_dir:
-        print(build_worker(args.worker_dir, ndk=args.ndk))
+        print(build_worker(args.worker_dir, ndk=args.ndk, abi=args.abi, client_build=args.client_build))
+        if args.abi == "arm64-v8a":
+            print("ARM64 worker only. Requires an independent ARM64 libclash_sim.so; no engine included.")
+    elif args.abi != "x86_64":
+        parser.error("--bundle only supports the pinned x86-64 runtime; use --worker-dir for ARM64")
     else:
         print(build_bundle(args.bundle, ndk=args.ndk, libraries=args.libraries))

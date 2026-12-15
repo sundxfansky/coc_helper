@@ -215,8 +215,19 @@ export function actionTimeline() {
       }
     },
     beams(rows, idFor) {
-      for (const [native, , , , , , kind] of rows) {
-        if (kind === 1000019) state(idFor(native, false)).trigger ??= jumped ? -Infinity : lastTick;
+      for (const [native, , tx, ty, , , kind] of rows) {
+        const id = idFor(native, false);
+        if (kind === 1000019) state(id).trigger ??= jumped ? -Infinity : lastTick;
+        // Super Wizard Towers emit a beam rather than a projectile. A beam
+        // may persist across frames; only animate its first observation.
+        const tower = scene.get(id);
+        if (tower?.name === "Super Wizard Tower") {
+          const cue = state(id);
+          const origin = center(tower);
+          cue.aim = (Math.atan2(ty / TILE - origin.y, tx / TILE - origin.x) * 180 / Math.PI + 360) % 360;
+          if (!jumped && (lastTick - (cue.beam ?? -Infinity)) * tickMs > 160) cue.shot = lastTick;
+          cue.beam = lastTick;
+        }
       }
     },
     spells(rows, destroyed, setting) {

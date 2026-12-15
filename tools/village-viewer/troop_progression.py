@@ -7,6 +7,7 @@ from copy import deepcopy
 from functools import lru_cache
 
 from armies import DATABASE, TROOPS, troop_entity
+from battle_catalogue import DECODED, table_path
 from localization import MessageError
 from synthetic_village import random_upgrade_positions
 
@@ -53,7 +54,7 @@ def laboratory_levels(rows, lab):
 
 @lru_cache(maxsize=1)
 def super_troop_licences():
-    path = DATABASE.parent / "decoded/logic/super_licences.csv.decoded"
+    path = table_path(DECODED, "logic", "super_licences")
     with path.open(encoding="utf-8-sig", newline="") as stream:
         return {row["Replacement"]: (row["Original"], int(row["MinOriginalLevel"]))
                 for row in csv.DictReader(stream) if row["MinOriginalLevel"].isdigit()}

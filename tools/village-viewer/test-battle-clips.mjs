@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { actorClip, battleClips, buildingClipKey, clipDirection, clipFrame } from "./web/battle-clips.js";
+import { actorClip, battleClips, buildingClipKey, craftedAppearance, clipDirection, clipFrame } from "./web/battle-clips.js";
 import { actorMotion } from "./web/battle-actors.js";
 
 const key = "a".repeat(20);
@@ -240,4 +240,113 @@ test("switching to iso while paused and late image decodes cannot change the hel
   assert.equal(clips.actor(actor, 40), undefined);
   clips.configure(true, 16);
   assert.ok(clips.actor(actor, 40));
+});
+
+test("a paused seek retains prepared actor poses, but a new battle clears them", async () => {
+  const images = [];
+  const clips = battleClips(() => {}, async () => index, () => {
+    const image = { naturalWidth:24, naturalHeight:28 };
+    images.push(image);
+    queueMicrotask(() => image.onload());
+    return image;
+  });
+  clips.configure(true, 16);
+  await clips.prime(["4000001/8"]);
+  clips.reset(true);
+  clips.configure(true, 16, true);
+  assert.equal(clips.actor(actor, 40).image.image, images[0]);
+  assert.equal(images.length, 1);
+  clips.reset();
+  clips.configure(true, 16, true);
+  assert.equal(clips.actor(actor, 40), undefined);
+});
+
+test("crafted art follows the selected modules, not the platform level or another defense", () => {
+  const id = "Minion Hive Launcher";
+  const sprites = [1, 2, 3, 4].map(level => ({ level, url: `/hive-${level}` }));
+  const station = { kind: "building", name: "Crafting Station", level: 1, defense: {
+    role: "crafting_station", crafted: { [id]: { thresholds: [9, 18, 27], sprites } }
+  } };
+  for (const [levels, stage] of [[[1, 1, 1], 1], [[9, 1, 1], 1], [[10, 1, 1], 2], [[7, 7, 7], 3], [[10, 10, 10], 4]]) {
+    const choice = { id, levels };
+    const art = craftedAppearance(station, choice);
+    assert.equal(art.sprite, sprites[stage - 1]);
+    assert.equal(art.stage, stage);
+    assert.equal(buildingClipKey(station, choice), undefined);
+    const placed = { ...station, sprite: art.sprite };
+    assert.equal(buildingClipKey(placed, choice), `${id}/${stage}`);
+    assert.equal(buildingClipKey(placed, choice, true), undefined);
+    assert.equal(buildingClipKey(placed, null), undefined);
+  }
+});
+
+test("village loops share decoded sheets but never run over paused, final or score-only playback", async () => {
+  const images = [];
+  let requests = 0;
+  const clips = battleClips(() => {}, async () => { requests++; return index; }, () => {
+    const image = { naturalWidth: 24, naturalHeight: 28 };
+    images.push(image);
+    return image;
+  });
+  assert.equal(clips.villageReady(false), false);
+  assert.equal(requests, 0);
+  assert.equal(clips.villageReady(true), false);
+  await Promise.resolve();
+  assert.equal(clips.villageReady(true), true);
+  assert.equal(clips.ready(true), false);
+  const preview = ms => clips.villageFrame("Gold Mine/1", 0, ms);
+  assert.equal(preview(0), undefined);
+  images[0].onload();
+  assert.notEqual(preview(0), preview(500));
+  clips.setVisible(false);
+  assert.equal(preview(500), undefined);
+  clips.setVisible(true);
+  clips.configure(true, 16, true);
+  assert.equal(clips.villageReady(true), false);
+  assert.equal(preview(500), undefined);
+  assert.equal(clips.building("Gold Mine/1", 0, 0, false).left, 2);
+  clips.finish();
+  assert.equal(clips.villageReady(true), false);
+  clips.configure(false, 16);
+  assert.equal(clips.villageReady(true), false);
+  clips.reset();
+  assert.equal(clips.villageReady(true), true);
+  assert.equal(requests, 1);
+});
+
+test("a tower crew loads as one layer, follows observed shots and holds a frozen pose", async () => {
+  const name = "Multi Archer Tower", label = `${name}/4`, attack = "b".repeat(20);
+  const crew = { positions: [[30, 21], [9, 35], [51, 35]], count: 3, actor: "crew/Archer13", scale: 1, actionFrame: 1 };
+  const sprite = { ...sheet, bounds: [0, 0, 12, 14], ground: [4, 10] };
+  const pack = { version: 1, buildings: {}, settings: { [label]: { crew } },
+    actors: { [crew.actor]: { idle: [key, key, key], attack: [attack, attack, attack] } },
+    sheets: { [key]: sprite, [attack]: sprite }, sources: { 1: { buildings: [name] } } };
+  const images = [];
+  const clips = battleClips(() => {}, async () => pack, () => {
+    const image = { naturalWidth: 24, naturalHeight: 28 };
+    images.push(image);
+    return image;
+  });
+  clips.villageReady(true);
+  await Promise.resolve();
+  assert.equal(clips.crew(label, 1, 0, false), undefined);
+  images[0].onload();
+  const idle = clips.crew(label, 1, 0, false);
+  assert.deepEqual(idle.map(pose => [pose.x, pose.y]), [[26, 11], [5, 25], [47, 25]]);
+  clips.configure(true, 16);
+  assert.equal(clips.crew(label, 1, 1, false).length, 3);
+  const placements = new Map([[1, { kind: "building", id: 1, name, level: 4, x: 1, y: 1, width: 2, height: 2 }]]);
+  const layers = { defenses: [], spells: [], beams: [], destroyed: new Set(),
+    projectiles: [[21, 1, 2*512, 3*512, 0, 90]] };
+  clips.observe(2, placements, null, layers);
+  assert.equal(clips.crew(label, 1, 2, false), undefined);
+  images[1].onload();
+  const volley = clips.crew(label, 1, 2, true);
+  assert.deepEqual(volley.map(p => p.image.image), [images[1], images[0], images[0]]);
+  assert.equal(volley[0].flip, true);
+  assert.equal(volley[0].x, 22);
+  assert.deepEqual(clips.crew(label, 1, 200, true), volley);
+  assert.equal(clips.crew(label, 1, 200, false)[0].image.image, images[0]);
+  clips.setVisible(false);
+  assert.equal(clips.crew(label, 1, 200, false), undefined);
 });

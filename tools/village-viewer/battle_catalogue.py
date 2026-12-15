@@ -3,8 +3,15 @@
 import csv
 from pathlib import Path
 
+from armies import BUILD, DATA_ROOT
 
-DECODED = Path(__file__).resolve().parents[2] / "extracts/derived/game-data-19.32.4/decoded"
+DECODED = DATA_ROOT / ("assets" if BUILD == "19.32.18" else "decoded")
+
+
+def table_path(root, section, name):
+    if root.name == "assets":
+        return root / ("csv" if section == "client" else section) / f"{name}.csv"
+    return root / section / f"{name}.csv.decoded"
 
 # Only infer a broad paint style. Neither the name nor the arc proves a hit.
 PROJECTILE_STYLES = (
@@ -33,7 +40,7 @@ IMMUNITIES = {
 
 def _groups(decoded, table):
     """Keep disabled and non-home rows as they count towards registry indices."""
-    path = decoded / "logic" / f"{table}.csv.decoded"
+    path = table_path(decoded, "logic", table)
     if not path.is_file():
         return
     with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -52,7 +59,7 @@ def _groups(decoded, table):
 
 def _poses(decoded):
     """A clip may exist even when the viewer has only a still portrait."""
-    path = decoded / "client/animations.csv.decoded"
+    path = table_path(decoded, "client", "animations")
     poses = {}
     if path.is_file():
         with path.open(encoding="utf-8-sig", newline="") as stream:

@@ -1130,3 +1130,28 @@ body > .view-message { position: fixed; }
 }
 
 [data-preview] #catalogue-kinds, [data-preview] .catalogue-foot { display:none; }
+
+/* The Mac host supplies only the Home catalogue, without game data. */
+[data-mac] :is(#mode-army,#village-picker,#catalogue-kinds,.catalogue-foot) { display:none; }
+[data-mac][data-preview] .topbar .files { display:flex; }
+[data-mac][data-preview] .preview-label {
+  display:flex; gap:5px; padding:0; background:none; border:none;
+}
+[data-mac] .preview-label button {
+  background:var(--control); color:var(--secondary); border:1px solid var(--rule);
+  padding:8px 13px; border-radius:9px; font-size:14px; font-weight:600;
+}
+[data-mac] .preview-label button:hover:not(:disabled) { background:var(--hover); }
+[data-mac] #mac-check:not(:disabled) { background:var(--accent); color:#233412; }
+[data-mac] .preview-label button:disabled { opacity:.5; }
+@media(max-width:620px) {
+  [data-mac][data-preview] .topbar .files, [data-mac][data-preview] .brand-context { display:none; }
+  [data-mac] .preview-label button { font-size:12px; padding:6px; }
+}
+
+/* Dedicated local native viewer. Keep the upstream display on other ports. */
+[data-native-build="190032019"] .native-version { color: var(--accent); font-size: 12px; white-space: nowrap; }
+[data-native-build="190032019"] .attack-title h2 { padding-right: 8px; }
+#native-help { margin: 0; padding: 0 var(--attack-gutter) 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+#replay-seek { width: 100%; min-width: 0; margin: 0; cursor: pointer; accent-color: var(--accent); }
+.replay-progress:has(#replay-pause:not([hidden])) #show-final-result { grid-column: 2; min-width: 100px; }

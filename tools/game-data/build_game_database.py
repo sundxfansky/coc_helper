@@ -82,9 +82,9 @@ def parse_scalar(raw: str, source_type: str) -> Any:
             raise ValueError(f"non-finite float: {raw!r}")
         return value
     if source_type == "boolean":
-        if raw not in ("TRUE", "FALSE"):
+        if raw not in ("TRUE", "FALSE", "true", "false"):
             raise ValueError(f"unexpected boolean: {raw!r}")
-        return raw == "TRUE"
+        return raw in ("TRUE", "true")
     raise ValueError(f"not a mechanically typed scalar: {source_type!r}")
 
 
@@ -175,6 +175,7 @@ def build(raw_dir: Path, asset_dir: Path, output: Path) -> dict[str, Any]:
     ref_count = 0
     exact_asset_count = 0
     seen_paths: set[Path] = set()
+    occurrences: Counter[Path] = Counter()
     current: dict[str, Any] | None = None
     digest = hashlib.sha256()
 
@@ -186,6 +187,12 @@ def build(raw_dir: Path, asset_dir: Path, output: Path) -> dict[str, Any]:
         folder = folder_for(table)
         identity = entity["identity"]
         path = output / folder / filename_for(table, identity["name"], identity["global_id"])
+        # CN override records may legitimately share their Name (table name).
+        # Retain every record, in file order. Other tables still fail on duplicates.
+        if table == "china_override.csv":
+            occurrences[path] += 1
+            if occurrences[path] > 1:
+                path = path.with_name(f"{path.stem}-occurrence-{occurrences[path]}.json")
         if path in seen_paths:
             raise ValueError(f"entity filename collision: {path}")
         seen_paths.add(path)

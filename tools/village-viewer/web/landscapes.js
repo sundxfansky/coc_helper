@@ -8,7 +8,7 @@ export function frameTransform(x, y, span) {
   return `translate(${x-span}px, ${y-span*.75}px) scale(${span/512})`;
 }
 
-let art, layer, choice;
+let art, layer, choice, field;
 let view = {kind:"home", index:0, x:0, y:0, span:0, plan:false, gap:0};
 
 const surfaces = {
@@ -16,6 +16,10 @@ const surfaces = {
   cave:{tiles:["#7485a0","#697e97"], rim:["#8195b0","#788eaa"], edge:"#aac9eb", grid:"#23385983", stone:true},
   war:{tiles:["#b5a260","#ac995a"], rim:["#c6af6b","#bba463"], edge:"#e7c886", grid:"#5b401b66"},
 };
+
+export function homeGround() {
+  return sceneFor(choice, "home", 0) === "home" ? field : undefined;
+}
 
 export function groundStyle(kind, index) {
   const scene = sceneFor(choice, kind, index);
@@ -38,6 +42,14 @@ export function selectLandscape(name) {
 
 export function installLandscapes(stage, assets) {
   art = assets.scenes;
+  if (art.home?.ground) {
+    const image = new Image();
+    image.onload = () => {
+      field = image;
+      document.dispatchEvent(new Event("playground-surface"));
+    };
+    image.src = art.home.ground;
+  }
   const root = document.documentElement;
   for (const [name, asset] of Object.entries(art)) root.style.setProperty("--scene-"+name, "url("+asset.detail+")");
   for (const [name, url] of Object.entries(assets.themes)) root.style.setProperty("--emblem-"+name, "url("+url+")");

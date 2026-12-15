@@ -173,3 +173,48 @@ test("the final repaint respects the cadence and delivers the last scheduled ord
   assert.deepEqual(replay.draws.map(({at}) => at), [0, 1760, 1960]);
   assert.deepEqual(replay.finishes, [1960]);
 });
+
+test("paused seek rebuilds building deltas and actors, then resumes at the new speed", t => {
+  const time = clock(t);
+  const actor = x => [7, 4000001, x, 0, 10, 10];
+  const replay = observe(time, {finalTick: 100, frames: [{tick: 10}, {tick: 50}],
+    deployments: [{tick: 20, ordinal: 1, x: 4, y: 4}],
+    actorFrames: [[0, []], [10, [actor(0)]], [50, [actor(400)]], [90, []]]});
+  replay.player.start();
+  time.to(650);
+  replay.player.pause();
+  replay.player.seek(300);
+  assert.deepEqual(replay.draws.at(-1).ticks, [10]);
+  assert.deepEqual(replay.actors.at(-1).rows, [actor(200)]);
+  assert.equal(replay.draws.at(-1).markers.length, 1);
+  replay.player.update({speed: 2, fps: 30, instant: false});
+  time.to(1650);
+  assert.equal(time.pending, 0);
+  assert.equal(replay.progress.at(-1).elapsed, 300);
+  replay.player.resume();
+  time.to(2000);
+  assert.deepEqual(replay.finishes, [2000]);
+  assert.deepEqual(replay.draws.flatMap(draw => draw.ticks), [10, 50, 10, 50]);
+});
+
+test("a finished timeline can rewind, while cancelled and final-only players cannot", t => {
+  const time = clock(t);
+  const {player, progress, finishes} = observe(time);
+  player.start();
+  player.finish();
+  player.seek(-10);
+  assert.equal(progress.at(-1).elapsed, 0);
+  assert.equal(player.paused, true);
+  player.seek(99999);
+  assert.equal(progress.at(-1).elapsed, 4000);
+  player.resume();
+  assert.equal(finishes.length, 2);
+  player.stop();
+  player.seek(500);
+  assert.equal(progress.at(-1).elapsed, 4000);
+  const final = observe(time, {capture: "final"});
+  final.player.start();
+  final.player.seek(10);
+  assert.equal(final.progress.length, 1);
+  assert.equal(time.pending, 0);
+});

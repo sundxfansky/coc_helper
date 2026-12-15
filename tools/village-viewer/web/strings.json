@@ -692,6 +692,7 @@
   "defense_role_gear_tower": ["Tour multi-équipée", "Multi-Gear Tower"],
   "defense_crafting_station_name": ["Établi de défenses", "Crafting Station"],
   "defense_role_crafting_station": ["Défense artisanale", "Crafted defense"],
+  "defense_crafting_stage": ["Aspect", "Visual stage"],
   "defense_crafting_empty": ["Station vide", "Empty station"],
   "defense_crafted_Rocket Artillery Tower": ["Artillerie roquette", "Rocket Artillery"],
   "defense_crafted_Minion Hive Launcher": ["Tanière des mini-gargouilles", "Mini-Minion Hive"],

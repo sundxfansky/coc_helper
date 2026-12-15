@@ -189,3 +189,20 @@ test("ground and flying heroes select distinct local sheets, with static fallbac
   assert.equal(c.ready(true),false);
   assert.equal(c.deaths.size,0);
 });
+
+test("only the start of a Super Wizard Tower beam triggers the crew pose", () => {
+  const c = actionTimeline();
+  const placements = new Map([[3, { ...tower, name: "Super Wizard Tower" }]]);
+  const update = tick => {
+    c.begin(tick, 16, source, placements);
+    c.beams([[500000003, 501, 2 * tile, 4 * tile, tile, tile, 1000102]], id => id - 500000000);
+  };
+  update(4);
+  update(6);
+  assert.equal(c.buildings.get(3).shot, 4);
+  assert.equal(c.buildings.get(3).aim, 90);
+  update(22);
+  assert.equal(c.buildings.get(3).shot, 22);
+  update(200);
+  assert.equal(c.buildings.get(3).shot, 22);
+});

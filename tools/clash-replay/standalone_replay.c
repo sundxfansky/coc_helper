@@ -6,13 +6,20 @@
 #include <string.h>
 #include <time.h>
 
+// Only this standalone adapter depends on the x86-64 binary layout. Other
+// targets build replay_worker.c against the public clash_sim.h interface.
 #if !defined(__x86_64__) || (!defined(__ANDROID__) && !defined(CLASH_WINDOWS))
-#error This replay binding targets Android x86-64.
+#error The built-in Android bridge requires x86-64. For an ARM64 worker use clash_sim.py --abi arm64-v8a.
 #endif
 
 // Use the same document, command and simulation code as the in-client adapter.
+#ifndef COC_CLIENT_BUILD
 #define COC_CLIENT_BUILD 190032005
+#endif
+#include "replay_layout_x86.h"
+#if COC_CLIENT_BUILD == 190032005
 #define CLASH_DISTRICT_REPLAY 1
+#endif
 #include "replay_document.c"
 
 static const unsigned char *engine;
@@ -51,19 +58,19 @@ static void *read_field(const GameObject *object, const GameString *key, int32_t
 }
 
 static GameObject *read_object(const GameObject *object, const GameString *key, int32_t flag) {
-    return read_field(object, key, flag, 0x12899c0);
+    return read_field(object, key, flag, OFFSET_READ_OBJECT);
 }
 
 static GameNumber *read_number(const GameObject *object, const GameString *key, int32_t flag) {
-    return read_field(object, key, flag, 0x12898d0);
+    return read_field(object, key, flag, OFFSET_READ_NUMBER);
 }
 
 static GameArray *read_array(const GameObject *object, const GameString *key, int32_t flag) {
-    return read_field(object, key, flag, 0x1289970);
+    return read_field(object, key, flag, OFFSET_READ_ARRAY);
 }
 
 static void *read_boolean(const GameObject *object, const GameString *key, int32_t flag) {
-    return read_field(object, key, flag, 0x1289920);
+    return read_field(object, key, flag, OFFSET_READ_BOOLEAN);
 }
 
 static void load_avatar_json(void *avatar, const GameObject *node) {
@@ -107,17 +114,17 @@ static char *read_local_file(const char *path, int32_t *length) {
 }
 
 static int initialize_tables(const char *asset_root) {
-    void *(COC_ABI *allocate)(size_t) = (void *)(engine + 0x1920b20);
-    void (COC_ABI *construct_root)(void *) = (void *)(engine + 0xfefd70);
-    void (COC_ABI *publish_root)(void *) = (void *)(engine + 0x1284d80);
-    struct TableDescriptors *(COC_ABI *describe_tables)(void) = (void *)(engine + 0xfc7580);
-    void (COC_ABI *parse_csv)(void *, const char *, int32_t, const struct NativeString *) = (void *)(engine + 0x1282100);
-    void (COC_ABI *register_table)(void *, int32_t) = (void *)(engine + 0xf957e0);
-    const void *(COC_ABI *lookup_table)(int32_t) = (void *)(engine + 0xf95850);
-    const void *(COC_ABI *upgrade_task_groups)(void) = (void *)(engine + 0xf96290);
-    void (COC_ABI *link_table)(int32_t, int32_t) = (void *)(engine + 0xf95a30);
-    void (COC_ABI *finalize_table)(int32_t, int32_t) = (void *)(engine + 0xf95a50);
-    void (COC_ABI *finish_registry)(int32_t) = (void *)(engine + 0xf95a70);
+    void *(COC_ABI *allocate)(size_t) = (void *)(engine + OFFSET_ALLOCATE_OBJECT);
+    void (COC_ABI *construct_root)(void *) = (void *)(engine + OFFSET_CONSTRUCT_ROOT);
+    void (COC_ABI *publish_root)(void *) = (void *)(engine + OFFSET_PUBLISH_ROOT);
+    struct TableDescriptors *(COC_ABI *describe_tables)(void) = (void *)(engine + OFFSET_DESCRIBE_TABLES);
+    void (COC_ABI *parse_csv)(void *, const char *, int32_t, const struct NativeString *) = (void *)(engine + OFFSET_PARSE_CSV);
+    void (COC_ABI *register_table)(void *, int32_t) = (void *)(engine + OFFSET_REGISTER_TABLE);
+    const void *(COC_ABI *lookup_table)(int32_t) = (void *)(engine + OFFSET_LOOKUP_TABLE);
+    const void *(COC_ABI *upgrade_task_groups)(void) = (void *)(engine + OFFSET_UPGRADE_TASK_GROUPS);
+    void (COC_ABI *link_table)(int32_t, int32_t) = (void *)(engine + OFFSET_LINK_TABLE);
+    void (COC_ABI *finalize_table)(int32_t, int32_t) = (void *)(engine + OFFSET_FINALIZE_TABLE);
+    void (COC_ABI *finish_registry)(int32_t) = (void *)(engine + OFFSET_FINISH_REGISTRY);
 
     void *root = allocate(0x10);
     construct_root(root);
@@ -179,10 +186,10 @@ static int initialize_tables(const char *asset_root) {
 
 static GameJsonApi json_api(void) {
     GameJsonApi json = {
-        .string_from_bytes = (void *)(engine + 0x1432580),
-        .string_from_cstr = (void *)(engine + 0x14325c0),
-        .destroy_string = (void *)(engine + 0x1432480),
-        .parse_object = (void *)(engine + 0x128c440),
+        .string_from_bytes = (void *)(engine + OFFSET_STRING_FROM_BYTES),
+        .string_from_cstr = (void *)(engine + OFFSET_STRING_FROM_CSTR),
+        .destroy_string = (void *)(engine + OFFSET_DESTROY_STRING),
+        .parse_object = (void *)(engine + OFFSET_PARSE_OBJECT),
         .get_object = read_object,
         .get_number = read_number,
         .get_array = read_array,
@@ -193,53 +200,60 @@ static GameJsonApi json_api(void) {
 static GameReplayApi replay_api(void) {
     GameReplayApi api = {
         .json = json_api(),
-        .allocate_object = (void *)(engine + 0x1920b20),
-        .free_object = (void *)(engine + 0x1920b00),
-        .allocate_array = (void *)(engine + 0x1920d10),
-        .free_array = (void *)(engine + 0x1920ce0),
-        .serialize_node = (void *)(engine + 0x128c370),
-        .construct_village = (void *)(engine + 0x10bab70),
-        .destroy_village = (void *)(engine + 0x10babe0),
-        .set_level = (void *)(engine + 0x10bacf0),
-        .set_calendar = (void *)(engine + 0x10bad20),
-        .set_globals = (void *)(engine + 0x10bad50),
-        .construct_avatar = (void *)(engine + 0xe68370),
+        .allocate_object = (void *)(engine + OFFSET_ALLOCATE_OBJECT),
+        .free_object = (void *)(engine + OFFSET_FREE_OBJECT),
+        .allocate_array = (void *)(engine + OFFSET_ALLOCATE_ARRAY),
+        .free_array = (void *)(engine + OFFSET_FREE_ARRAY),
+        .serialize_node = (void *)(engine + OFFSET_SERIALIZE_NODE),
+        .construct_village = (void *)(engine + OFFSET_CONSTRUCT_VILLAGE),
+        .destroy_village = (void *)(engine + OFFSET_DESTROY_VILLAGE),
+        .set_level = (void *)(engine + OFFSET_SET_LEVEL),
+        .set_calendar = (void *)(engine + OFFSET_SET_CALENDAR),
+        .set_globals = (void *)(engine + OFFSET_SET_GLOBALS),
+        .construct_avatar = (void *)(engine + OFFSET_CONSTRUCT_AVATAR),
         .load_avatar = load_avatar_json,
-        .create_command = (void *)(engine + 0xf08f90),
-        .resolve_data_row = (void *)(engine + 0xf95910),
-        .construct_district_packet = (void *)(engine + 0x1113860),
-        .init_district = (void *)(engine + 0x1109850),
+        .create_command = (void *)(engine + OFFSET_CREATE_COMMAND),
+        .resolve_data_row = (void *)(engine + OFFSET_RESOLVE_DATA_ROW),
+#ifdef CLASH_DISTRICT_REPLAY
+        .construct_district_packet = (void *)(engine + OFFSET_CONSTRUCT_DISTRICT_PACKET),
+        .init_district = (void *)(engine + OFFSET_INIT_DISTRICT),
+#endif
         .get_boolean = read_boolean,
-        .set_direct_attack = (void *)(engine + 0x10de250),
-        .construct_context = (void *)(engine + 0x115b920),
-        .destroy_context = (void *)(engine + 0x115ba30),
-        .load_replay = (void *)(engine + 0x115ef30),
-        .step_context = (void *)(engine + 0x115caa0),
-        .get_score_stars = (void *)(engine + 0xe8d670),
+        .set_direct_attack = (void *)(engine + OFFSET_SET_DIRECT_ATTACK),
+        .construct_context = (void *)(engine + OFFSET_CONSTRUCT_CONTEXT),
+        .destroy_context = (void *)(engine + OFFSET_DESTROY_CONTEXT),
+        .load_replay = (void *)(engine + OFFSET_LOAD_REPLAY),
+        .step_context = (void *)(engine + OFFSET_STEP_CONTEXT),
+        .get_score_stars = (void *)(engine + OFFSET_GET_SCORE_STARS),
         .clock_gettime = read_clock,
     };
     return api;
 }
 
-// The battle seed setter at 0x128cf40 latches time(NULL) on its first call and
+// The battle seed setter latches time(NULL) on its first call and
 // stores seed + 1 instead of seed when that call comes 16 s or more after a
 // static initializer recorded time(NULL) at library load. A worker idle for 16 s
 // before its first battle would replay every later battle with shifted seeds.
-enum { SEED_CLOCK_LOADED = 0x1ab8700, SEED_CLOCK_LATCH = 0x1ab8708 };
 
 static int matches_engine(void) {
-    return memcmp(engine + 0x1432580, "\xb8\xff\xff\xff\xff\x48\x89\x07\x48\xc7\x47\x08", 12) == 0
-        && memcmp(engine + 0x128c440, "\x48\x85\xff\x74\x62\x83\x7f\x04\x00\x74\x5c\x41", 12) == 0
-        && memcmp(engine + 0x12899f1, "\x83\xf8\x02\x74\x02\x31\xdb", 7) == 0
+    return memcmp(engine + OFFSET_STRING_FROM_BYTES, "\xb8\xff\xff\xff\xff\x48\x89\x07\x48\xc7\x47\x08", 12) == 0
+        && memcmp(engine + OFFSET_PARSE_OBJECT, "\x48\x85\xff\x74\x62\x83\x7f\x04\x00\x74\x5c\x41", 12) == 0
+        && memcmp(engine + OFFSET_READ_OBJECT + 0x31, "\x83\xf8\x02\x74\x02\x31\xdb", 7) == 0
         // mov rax, [latch]; test; jne; call time; mov [latch], rax; sub rax, [loaded]; cmp rax, 16; sbb ebx, -1
-        && memcmp(engine + 0x128cf4f, "\x48\x8b\x05\xb2\xb7\x82\x00\x48\x85\xc0\x75\x0e\x31\xff\xe8\xee\x3b\x69\x00"
+#if COC_CLIENT_BUILD == 190032019
+        && memcmp(engine + OFFSET_SEED_CHECK, "\x48\x8b\x05\x42\xca\x82\x00\x48\x85\xc0\x75\x0e\x31\xff\xe8\xee\x4d\x69\x00"
+                                              "\x48\x89\x05\x2f\xca\x82\x00\x48\x2b\x05\x20\xca\x82\x00\x48\x83\xf8\x10"
+                                              "\x83\xdb\xff", 40) == 0;
+#else
+        && memcmp(engine + OFFSET_SEED_CHECK, "\x48\x8b\x05\xb2\xb7\x82\x00\x48\x85\xc0\x75\x0e\x31\xff\xe8\xee\x3b\x69\x00"
                                       "\x48\x89\x05\x9f\xb7\x82\x00\x48\x2b\x05\x90\xb7\x82\x00\x48\x83\xf8\x10"
                                       "\x83\xdb\xff", 40) == 0;
+#endif
 }
 
 static int pin_seed_clock(void) {
-    const int64_t *loaded = (const int64_t *)(engine + SEED_CLOCK_LOADED);
-    int64_t *latch = (int64_t *)(engine + SEED_CLOCK_LATCH);
+    const int64_t *loaded = (const int64_t *)(engine + OFFSET_SEED_CLOCK_LOADED);
+    int64_t *latch = (int64_t *)(engine + OFFSET_SEED_CLOCK_LATCH);
     if (*loaded <= 0) {
         return 0;
     }
@@ -487,7 +501,7 @@ int clash_state(ClashSession *session, ClashFrame *frame, ClashResult *result) {
 static int enqueue_command(ClashSession *session, void **command) {
     void *queue = read_pointer(session->context.storage, 0x20);
     int32_t size = read_integer(queue, 0xc);
-    void (COC_ABI *enqueue)(void *, void **) = (void *)(engine + 0xf0c9f0);
+    void (COC_ABI *enqueue)(void *, void **) = (void *)(engine + OFFSET_ENQUEUE);
     enqueue(queue, command);
     if (read_integer(queue, 0xc) != size + 1) {
         return SIM_INVALID_DEPLOYMENT;
@@ -513,7 +527,7 @@ static int queue_deployment(ClashSession *session, const ClashDeployment *action
     if (!entry) {
         return SIM_INVALID_DEPLOYMENT;
     }
-    void (COC_ABI *read_command)(void **, GameObject *) = (void *)(engine + 0xf0d470);
+    void (COC_ABI *read_command)(void **, GameObject *) = (void *)(engine + OFFSET_READ_COMMAND);
     void *command = NULL;
     read_command(&command, entry);
     delete_object(entry);
@@ -577,7 +591,7 @@ static int32_t live_field(const GameObject *object, const char *name) {
 static const CommandVector *recall_group_slots(ClashSession *session, int donated) {
     void *world = session->context.world;
     void *manager = active_objects(world);
-    const CommandVector *(COC_ABI *get_slots)(void *, int) = (void *)(engine + 0x1039fc0);
+    const CommandVector *(COC_ABI *get_slots)(void *, int) = (void *)(engine + OFFSET_GET_SLOTS);
     return manager ? get_slots(manager, donated) : NULL;
 }
 

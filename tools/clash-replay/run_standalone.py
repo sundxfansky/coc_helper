@@ -58,7 +58,7 @@ def stage_assets(destination: Path) -> None:
     write_engine_assets(destination, raw, manifest, records)
 
 
-def write_engine_assets(destination, raw, manifest, records):
+def write_engine_assets(destination, raw, manifest, records, *, cn_191000001=False):
     for folder in ("logic", "csv"):
         (destination / folder).mkdir(parents=True, exist_ok=True)
     for entry in manifest["files"]:
@@ -68,7 +68,16 @@ def write_engine_assets(destination, raw, manifest, records):
 
     effects = {int.from_bytes(uuid.UUID(row["key_uuid"]).bytes[:4], "little"): row["name"]
                for row in records if row["group"] == "logic-effect-data" and row.get("name")}
-    if len(effects) != 4027 or "XP Gain" not in effects.values():
+    if cn_191000001:
+        # Separate pinned CN profile. The original international path never selects it.
+        encoded = json.dumps(sorted(effects.items()), ensure_ascii=False, separators=(",", ":")).encode()
+        if (manifest.get("apk_version_code") != "191000001"
+                or manifest.get("apk_sha256") != "446bdd8f30afa1b6c7100cda81ad9d2d572c3577c199928a99c3adc519a40920"
+                or manifest.get("content_root_sha1") != "987e450d4f69862aa502218c340a8359bb6500f2"
+                or len(effects) != 4689
+                or hashlib.sha256(encoded).hexdigest() != "6a4e49b987b17ed3cea62e4a64988eff49e6125e4e7b5367a67f5a9c00d45d8d"):
+            raise RuntimeError("CN 191000001 effect identities or content mismatch.")
+    elif len(effects) != 4027 or "XP Gain" not in effects.values():
         raise RuntimeError("The logic effect identities are incomplete.")
 
     # The reference village requires neither decoration placements nor particle assets.

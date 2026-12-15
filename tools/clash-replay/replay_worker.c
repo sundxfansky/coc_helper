@@ -17,6 +17,13 @@
 #include <psapi.h>
 #endif
 
+#ifdef CLASH_EXTERNAL_BRIDGE
+#include "worker_bridge.h"
+#define SIM(name) bridge.clash_##name
+#else
+#define SIM(name) clash_##name
+#endif
+
 /* Two ordered series of up to five decimal digits plus a separator per tick. */
 enum { MAX_DOCUMENT = 16 * 1024 * 1024, MAX_HEADER = 128 + 12 * CLASH_VISUAL_SAMPLES };
 enum { VIEW_HEALTH = 1, VIEW_DESTRUCTION = 2 };
@@ -472,11 +479,11 @@ static void run_document(char **rest, const char *document, int32_t length, int3
     }
     ClashActorVisual *visuals[include_visuals ? actor_count : 1];
     departure_count = 0;
-    if (include_visuals) clash_watch_actor_exits(observe_exit);
-    int status = clash_run_visual(document, length, frames, count, actors, actor_count, include_health, &result,
+    if (include_visuals) SIM(watch_actor_exits)(observe_exit);
+    int status = SIM(run_visual)(document, length, frames, count, actors, actor_count, include_health, &result,
                                   shots || spells ? &capture : NULL, defenses ? &defense_capture : NULL,
                                   include_visuals ? visuals : NULL);
-    if (include_visuals) clash_watch_actor_exits(NULL);
+    if (include_visuals) SIM(watch_actor_exits)(NULL);
     for (int32_t index = 0; index < count; index++) {
         if (status == 0 && frames[index].count < 0) {
             status = 8;
@@ -531,22 +538,22 @@ static void run_document(char **rest, const char *document, int32_t length, int3
             puts("}");
         }
     }
-    clash_release_frames(frames, count);
-    clash_release_actor_frames(actors, actor_count);
-    clash_release_actor_frames(capture.frames, capture.count);
-    clash_release_beam_frames(capture.beams, capture.count);
+    SIM(release_frames)(frames, count);
+    SIM(release_actor_frames)(actors, actor_count);
+    SIM(release_actor_frames)(capture.frames, capture.count);
+    SIM(release_beam_frames)(capture.beams, capture.count);
     free(capture.frames);
     free(capture.beams);
-    clash_release_spell_frames(spell_capture.frames, spell_capture.count);
+    SIM(release_spell_frames)(spell_capture.frames, spell_capture.count);
     free(spell_capture.frames);
-    clash_release_defense_frames(defense_capture.frames, defense_capture.count);
+    SIM(release_defense_frames)(defense_capture.frames, defense_capture.count);
     free(defense_capture.frames);
 }
 
 static void send_state(ClashSession *session) {
     ClashFrame frame = {0};
     ClashResult result = {0};
-    int status = clash_state(session, &frame, &result);
+    int status = SIM(state)(session, &frame, &result);
     if (status != 0) {
         send_status(status);
     } else {
@@ -555,7 +562,7 @@ static void send_state(ClashSession *session) {
         print_session_frame(&frame, 0);
         puts("}");
     }
-    clash_release_frames(&frame, 1);
+    SIM(release_frames)(&frame, 1);
 }
 
 static void step_session(ClashSession *session, char **rest) {
@@ -571,7 +578,7 @@ static void step_session(ClashSession *session, char **rest) {
         deployment.x = number(rest);
         deployment.y = number(rest);
     }
-    int status = clash_step(session, tick, action ? &deployment : NULL);
+    int status = SIM(step)(session, tick, action ? &deployment : NULL);
     if (status != 0) {
         send_status(status);
     } else {
@@ -624,12 +631,12 @@ static int step_live_session(ClashSession *session, char **rest) {
                                        .first_tick = tick - (LIVE_PROJECTILE_FRAMES - 1) * CLASH_PROJECTILE_INTERVAL};
     ClashActorVisual *visuals = NULL;
     departure_count = 0;
-    if (fields & LIVE_ACTOR_VISUALS) clash_watch_actor_exits(observe_exit);
-    int status = clash_live_visual(session, tick, commands, length, building_view ? &frame : NULL,
+    if (fields & LIVE_ACTOR_VISUALS) SIM(watch_actor_exits)(observe_exit);
+    int status = SIM(live_visual)(session, tick, commands, length, building_view ? &frame : NULL,
                                    actor_view ? &actor_frame : NULL, actor_health, &result, &receipts,
                                    projectile_view || spell_view ? &capture : NULL, defense_view ? &defense_capture : NULL,
                                    fields & LIVE_ACTOR_VISUALS ? &visuals : NULL);
-    if (fields & LIVE_ACTOR_VISUALS) clash_watch_actor_exits(NULL);
+    if (fields & LIVE_ACTOR_VISUALS) SIM(watch_actor_exits)(NULL);
     if (status != 0) {
         send_status(status);
 #ifdef CLASH_REPLY_WIRE
@@ -665,7 +672,7 @@ static int step_live_session(ClashSession *session, char **rest) {
         if (defense_view) print_defenses(&defense_capture);
         if (fields & LIVE_RECALL_GROUPS) {
             ClashRecallGroup groups[2 * CLASH_RECALL_GROUP_LIMIT];
-            int32_t count = clash_recalled_groups(session, groups, 2 * CLASH_RECALL_GROUP_LIMIT);
+            int32_t count = SIM(recalled_groups)(session, groups, 2 * CLASH_RECALL_GROUP_LIMIT);
             fputs(",\"recalledGroups\":[", stdout);
             for (int32_t index = 0; index < count; index++) {
                 const ClashRecallGroup *group = &groups[index];
@@ -677,12 +684,12 @@ static int step_live_session(ClashSession *session, char **rest) {
         puts("}");
     }
     free(commands);
-    clash_release_frames(&frame, 1);
-    clash_release_actor_frames(&actor_frame, 1);
-    clash_release_actor_frames(capture.frames, capture.count);
-    clash_release_beam_frames(capture.beams, capture.count);
-    clash_release_spell_frames(spell_capture.frames, spell_capture.count);
-    clash_release_defense_frames(defense_capture.frames, defense_capture.count);
+    SIM(release_frames)(&frame, 1);
+    SIM(release_actor_frames)(&actor_frame, 1);
+    SIM(release_actor_frames)(capture.frames, capture.count);
+    SIM(release_beam_frames)(capture.beams, capture.count);
+    SIM(release_spell_frames)(spell_capture.frames, spell_capture.count);
+    SIM(release_defense_frames)(defense_capture.frames, defense_capture.count);
     return 1;
 }
 
@@ -724,7 +731,82 @@ static void send_worker_info(void) {
            (long)getpid(), rss, peak_rss, cpu_ns);
 }
 
+#ifdef CLASH_EXTERNAL_BRIDGE
+// No visual or live methods required. Keep the score-only protocol separate:
+// a LOAD/VIEW command must not be dispatched to an unbound function pointer.
+static int score_worker(const char *library, const char *assets) {
+    int control = !strcmp(library, "coc-ai-control") && !strcmp(assets, "cn-hp-input");
+    int model = (!strcmp(library, "cn-model-191000001") || !strcmp(library, "intl-model-190032019"))
+                && !strcmp(assets, "compiled-tables");
+    if (bridge.control_only != (control || model) || model != (bridge.model_trace != NULL)) {
+        send_status(409);
+        return EXIT_FAILURE;
+    }
+    int status = SIM(initialize)(library, assets);
+    if (status) {
+        send_status(status);
+        return EXIT_FAILURE;
+    }
+    printf("{\"status\":0,\"version\":1,\"scoreOnly\":true,\"pid\":%ld}\n", (long)getpid());
+    fflush(stdout);
+    char line[128];
+    while (fgets(line, sizeof(line), stdin)) {
+        if (!strchr(line, '\n')) return EXIT_FAILURE;
+        char *rest;
+        char *op = strtok_r(line, " \n\r", &rest);
+        if (!op || !strcmp(op, "QUIT")) break;
+        if (!strcmp(op, "INFO")) {
+            send_worker_info();
+        } else if (!strcmp(op, "RUN")) {
+            int32_t length = number(&rest);
+            int32_t count = number(&rest);
+            if (count != 0 || strtok_r(NULL, " \n\r", &rest)) {
+                send_status(400);
+                return EXIT_FAILURE;
+            }
+            char *doc = read_document(length);
+            if (!doc) { send_status(400); return EXIT_FAILURE; }
+            ClashResult result = {0};
+            status = SIM(run)(doc, length, NULL, 0, &result);
+            free(doc);
+            if (status) {
+                send_status(status);
+            } else if (result.stars < 0 || result.stars > 3 || result.destruction < 0 ||
+                       result.destruction > 100 || result.tick < 0 || result.command_count < 0) {
+                send_status(502);
+            } else {
+                print_result(&result);
+                if (model) {
+                    const char *trace = bridge.model_trace();
+                    printf(",\"nativeCN\":false,\"stepMs\":100,\"modelReport\":%s", trace ? trace : "null");
+                }
+                puts("}");
+            }
+        } else {
+            send_status(400);
+            return EXIT_FAILURE;
+        }
+        fflush(stdout);
+    }
+    return EXIT_SUCCESS;
+}
+#endif
+
 int main(int argc, char **argv) {
+#ifdef CLASH_EXTERNAL_BRIDGE
+    int scores_only = argc >= 2 && !strcmp(argv[1], "--score-only");
+    if (scores_only) { argc--; argv++; }
+    int probe = argc == 2 && !strcmp(argv[1], "--probe");
+    if (!probe && argc != 3) return EXIT_FAILURE;
+    const char *problem = open_bridge(scores_only);
+    if (probe || problem) {
+        printf("{\"status\":%d,\"workerAbi\":\"arm64-v8a\",\"bridgeLoaded\":%s,"
+               "\"error\":\"%s\",\"battleVerified\":false}\n",
+               problem ? 503 : 0, problem ? "false" : "true", problem ? problem : "");
+        return problem ? 2 : EXIT_SUCCESS;
+    }
+    if (scores_only) return score_worker(argv[1], argv[2]);
+#endif
     if (argc != 3) {
         return EXIT_FAILURE;
     }
@@ -732,13 +814,13 @@ int main(int argc, char **argv) {
     if (_setmode(_fileno(stdin), _O_BINARY) < 0 || _setmode(_fileno(stdout), _O_BINARY) < 0) return EXIT_FAILURE;
     setvbuf(stdout, NULL, _IOFBF, 65536);
 #endif
-    int status = clash_initialize(argv[1], argv[2]);
+    int status = SIM(initialize)(argv[1], argv[2]);
     if (status != 0) {
         send_status(status);
         return EXIT_FAILURE;
     }
     printf("{\"status\":0,\"version\":1,\"viewVersion\":1,\"actorsVersion\":1,\"actorVisualsVersion\":1,\"visualSamples\":%d,\"liveVersion\":1,\"projectilesVersion\":1,\"spellsVersion\":1,\"defensesVersion\":1,\"recallVersion\":1,"
-#if defined(__x86_64__) || defined(_M_X64)
+#if (defined(__x86_64__) || defined(_M_X64)) && (!defined(COC_CLIENT_BUILD) || COC_CLIENT_BUILD == 190032005)
            "\"districtReplayVersion\":1,"
 #endif
 #ifdef CLASH_LIVE_DELTA
@@ -795,10 +877,10 @@ int main(int argc, char **argv) {
                 run_document(&rest, document, length, 0, 0, 0, 0, 0);
             } else {
                 if (session) {
-                    clash_close(session);
+                    SIM(close)(session);
                     session = NULL;
                 }
-                status = clash_load(document, length, &session);
+                status = SIM(load)(document, length, &session);
                 if (status != 0) {
                     send_status(status);
                 } else {
@@ -830,14 +912,14 @@ int main(int argc, char **argv) {
         } else if (strcmp(operation, "STATE") == 0) {
             send_state(session);
         } else if (strcmp(operation, "RESET") == 0) {
-            status = clash_reset(session);
+            status = SIM(reset)(session);
             if (status != 0) {
                 send_status(status);
             } else {
                 send_state(session);
             }
         } else if (strcmp(operation, "CLOSE") == 0) {
-            clash_close(session);
+            SIM(close)(session);
             session = NULL;
             send_status(0);
         } else if (strcmp(operation, "INFO") == 0) {
@@ -847,7 +929,7 @@ int main(int argc, char **argv) {
         }
         fflush(stdout);
     }
-    clash_close(session);
+    SIM(close)(session);
 #ifdef CLASH_REPLY_WIRE
     free(visual_buffer);
     wire_close();

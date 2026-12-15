@@ -33,7 +33,7 @@ from battle_catalogue import build_battle_catalogue, shot_sources
 from battle_signals import replay_signals
 from composition_library import CompositionLibrary
 from defense_profile import ANGLES, HERO_DATA, HERO_FLAG, LEGACY_HOME_HERO_ALTARS, REPLAY_ROLES, defense_for_replay, fill_defenses, guardians, layout_choice, placement_settings
-from game_version import PROVENANCE as GAME_PROVENANCE
+from game_version import VIEWER_RELEASE as GAME_PROVENANCE
 from local_replay import TEMPLATE, ReplayUnavailable, build_replay, sync_result
 from recorded_replay import (SCORE as RECORDING_SCORE, make_recording, recording_input, recording_inventory, recording_orders, recording_ticks,
                              recording_village, set_recorded_defenses)
@@ -59,7 +59,7 @@ BATTLE_CLIPS = DERIVED / "village-viewer/battle-clips"
 
 
 @lru_cache(maxsize=1)
-def clip_index(versions, trials=False):
+def clip_index(versions, *, include_sources=True):
     """Index only optional local art. Each pack can be rebuilt independently."""
     data = {"version": 1, "actors": {}, "buildings": {}, "settings": {}, "sheets": {}}
     for path, _ in versions:
@@ -74,15 +74,15 @@ def clip_index(versions, trials=False):
                 data[section].setdefault(key, {}).update(actions)
         for section in ("buildings", "sheets"):
             data[section].update(pack.get(section, {}))
-    if not trials:
+    if include_sources:
         data.update(shot_sources())
     return json.dumps(data, separators=(",", ":")).encode()
 
 
-def local_clips():
+def local_clips(*, include_sources=True):
     files = ("index.json", "actors-extra.json", "scenery-extra.json", "models-extra.json")
     return clip_index(tuple((path, path.stat().st_mtime_ns) for name in files
-                            if (path := BATTLE_CLIPS / name).is_file()))
+                            if (path := BATTLE_CLIPS / name).is_file()), include_sources=include_sources)
 
 
 COMPOSITION_EXAMPLES = HERE / "fixtures/composition-examples.json"
@@ -131,6 +131,8 @@ def landscape_assets(references):
         detail = references.get(("landscapes", name + "-detail"))
         if frame and detail:
             scenes[name] = {"frame": frame, "detail": detail}
+            if ground := references.get(("landscapes", name + "-ground")):
+                scenes[name]["ground"] = ground
     emblems = {"dark": ("ui", "icon_gear_MP_DarkCrown"), "clash": ("landscapes", "ui-crown")}
     controls = ("play", "edit", "army", "settings", "close", "green", "orange", "blue", "brown")
     art = {name: references.get(("landscapes", "ui-" + name)) for name in controls}
@@ -145,6 +147,7 @@ class Sprites:
         self.archive = {}
         self.super_troops = {}
         self.hero_portraits = {}
+        self.projectiles = {}
         self.rendered = {}
         self.references = {}
         self.empty_hero_flag = None
@@ -182,7 +185,8 @@ class Sprites:
                     style: {int(join): {"url": url, "kind": "export", "level": int(level), "fixedCrop": True,
                                        "x": pose["x"], "y": pose["y"]}
                             for join, pose in variants.items()
-                            if (url := self.references.get(("walls", Path(pose["file"]).stem)))}
+                            if (url := self.references.get(("walls", Path(pose["file"]).stem)) or
+                                       self.rendered.get(("buildings", Path(pose["file"]).stem)))}
                     for style, variants in styles.items()
                 }
 
@@ -192,6 +196,23 @@ class Sprites:
         key = f"/sprites/{hashlib.blake2s(identity.encode(), digest_size=12).hexdigest()}"
         self.files[key] = (path, sprite_type(path))
         return key
+
+    def art_response(self, path, *, data_only=False):
+        """Share the registered artwork routes without enabling native viewer endpoints."""
+        if path == "/api/landscapes":
+            return json.dumps(landscape_assets(self.references)).encode(), "application/json"
+        if path == "/api/battle-clips":
+            # Do not mix native 19.32.4 shot metadata with other database versions.
+            return local_clips(include_sources=not data_only), "application/json"
+        if re.fullmatch(r"/battle-clips/[a-f0-9]{20}\.png", path):
+            file, mime = BATTLE_CLIPS / path.rsplit("/", 1)[1], "image/png"
+        elif path in self.files:
+            file, mime = self.files[path]
+        else:
+            return None
+        if file.is_symlink() or not file.is_file():
+            return None
+        return file.read_bytes(), mime
 
     def troop_levels(self, name):
         key = slug(name)
@@ -225,6 +246,13 @@ class Sprites:
         swf = fields.get("SWF") or first.get("SWF")
         if swf and export:
             key = (Path(swf).stem, export)
+            # The default sprite is complete even with animations disabled or
+            # unavailable. A live crew replaces it with the matching bare tower.
+            if key[0] == "buildings" and (full := self.rendered.get(("layered", export))):
+                sprite = {"url": full, "kind": "export", "level": level}
+                if body := self.rendered.get(("tower-bodies", export)):
+                    sprite.update(bodyUrl=body, fixedCrop=True)
+                return sprite
             url = self.rendered.get(key)
             if url:
                 return {"url": url, "kind": "export", "level": level}
@@ -381,6 +409,9 @@ class Layouts(LayoutPreviews):
 def to_jcl(data):
     if not isinstance(data, dict):
         raise MessageError("invalid_layout_document")
+    if GAME_PROVENANCE["apk_version_code"] == 190032019:
+        from intl_layout import home_layout
+        return home_layout(data, DATABASE)
     if data.get("format") == "json-clash-layout":
         return data
     if data.get("format") == "json-clash-village":
@@ -409,7 +440,7 @@ def positive_size(value):
     return None
 
 
-def visual_scene(village, sprites):
+def visual_scene(village, sprites, *, data_only=False):
     layout = village["village"]["layout"]
     th = village["village"]["town_hall_level"]
     pinned = village["provenance"]["source_apk_sha256"] == GAME_PROVENANCE["apk_sha256"]
@@ -454,7 +485,8 @@ def visual_scene(village, sprites):
         if kind == "wall" and (style := sprites.wall_styles.get(item["level"])):
             walls[item["level"]] = {**style, "caps": fields.get("WallCornerPieces") == "Synced"}
             obj["sprite"] = style["standard"].get(0) or obj["sprite"]
-        if settings := placement_settings(item["data"]["global_id"], th, rows, index):
+        # International seasonal profiles and native IDs must not leak into CN data mode.
+        if not data_only and (settings := placement_settings(item["data"]["global_id"], th, rows, index)):
             if settings["role"] == "crafting_station":
                 settings["crafted"] = {
                     defense: {
@@ -541,7 +573,7 @@ def compositions(sprites):
         {"source_id": 4_000_001, "level": 1, "count": 12},
     ]}}]
     examples.extend(json.loads(COMPOSITION_EXAMPLES.read_bytes()))
-    troops = DERIVED / "game-data-19.32.4/game_database/troops"
+    troops = DATABASE / "troops"
     if not troops.is_dir():
         troops = ROOT / "game_database/troops"
     names = {}
@@ -565,9 +597,15 @@ def compositions(sprites):
             # machines and unverified variants keep their original bearing.
             if key in {"archer", "barbarian", "dragon", "healer", "hog-rider", "miner", "root-rider", "wizard", "yeti"}:
                 bearings[source_id] = 1
+    catalogue = battle_art()
+    if sprites.projectiles:
+        catalogue = {**catalogue, "projectiles": {
+            key: {**info, **sprites.projectiles.get(key, {})}
+            for key, info in catalogue["projectiles"].items()
+        }}
     return {"examples": examples, "troops": names, "troopSprites": portraits,
             "hasBattleClips": (BATTLE_CLIPS / "index.json").is_file(),
-            "battleArt": {**battle_art(), "sprites": poses, "bearings": bearings}}
+            "battleArt": {**catalogue, "sprites": poses, "bearings": bearings}}
 
 
 class Viewer(BaseHTTPRequestHandler):
@@ -593,28 +631,26 @@ class Viewer(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         path = url.path
+        if path == "/health" and hasattr(self.server, "native_info"):
+            self.json(self.server.native_info)
+            return
         if path == "/api/trial-clips":
             packs = (BATTLE_CLIPS / "trials.json", BATTLE_CLIPS / "trial-models.json", BATTLE_CLIPS / "trial-scenery.json")
-            self.reply(clip_index(tuple((p, p.stat().st_mtime_ns) for p in packs if p.is_file()), trials=True),
+            self.reply(clip_index(tuple((p, p.stat().st_mtime_ns) for p in packs if p.is_file()), include_sources=False),
                        "application/json")
             return
-        if path == "/api/battle-clips":
-            self.reply(local_clips(), "application/json")
-            return
-        if re.fullmatch(r"/battle-clips/[a-f0-9]{20}\.png", path):
-            sheet = BATTLE_CLIPS / path.rsplit("/", 1)[1]
-            if sheet.is_file() and not sheet.is_symlink():
-                self.reply(sheet.read_bytes(), "image/png", cache="private, max-age=3600")
-            else:
-                self.send_error(404)
+        if art := self.server.sprites.art_response(path):
+            body, mime = art
+            cache = "no-store" if mime == "application/json" else "private, max-age=3600"
+            self.reply(body, mime, cache=cache)
             return
         if path in ("/", "/army-editor", "/village-editor"):
             lang = self.lang
             page = "index.html" if path == "/" else path[1:] + ".html"
-            self.reply(index_page(lang, page), "text/html; charset=utf-8", lang=lang)
-            return
-        if path == "/api/landscapes":
-            self.json(landscape_assets(self.server.sprites.references))
+            body = index_page(lang, page)
+            if hasattr(self.server, "native_info"):
+                body = body.replace(b"<html ", b'<html data-native-build="190032019" ', 1)
+            self.reply(body, "text/html; charset=utf-8", lang=lang)
             return
         if path == "/api/village-catalogue":
             self.json(village_editor.catalogue(self.server.sprites)[0])
@@ -668,7 +704,9 @@ class Viewer(BaseHTTPRequestHandler):
             return
         if (match := LIVE_ROUTE.fullmatch(path)) and match[2] == "recording":
             try:
-                document, _, _, _ = self.server.live_battles.get(match[1]).recording()
+                document, _, _, score = self.server.live_battles.get(match[1]).recording()
+                if hasattr(self.server, "native_info"):
+                    document = make_recording(document, score)
                 self.json(document)
             except MessageError as exc:
                 self.json({"error": exc.localized(self.lang)}, 404 if exc.key == "live_missing" else 409)
@@ -723,10 +761,6 @@ class Viewer(BaseHTTPRequestHandler):
             name, content_type = pages[path]
             cache = "public, max-age=3600" if content_type == "font/woff2" else "no-store"
             self.reply((WEB / name).read_bytes(), content_type, cache=cache)
-            return
-        if path in self.server.sprites.files:
-            sprite, content_type = self.server.sprites.files[path]
-            self.reply(sprite.read_bytes(), content_type, cache="public, max-age=3600")
             return
         self.send_error(404)
 
@@ -1004,12 +1038,29 @@ def main():
     parser.add_argument("--resident-bundle", type=Path, help="reuse a prebuilt x86-64 bundle")
     parser.add_argument("--resident-runtime", type=Path, help="local Bionic archive or RL rootfs.tar for Docker")
     parser.add_argument("--resident-data", type=Path, help="restore viewer data from the RL workspace.tar.gz")
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--intl-database", type=Path, help="International 19.32.18 data only, no native worker")
+    profiles.add_argument("--cn-database", type=Path, help="CN 19.100.1 game_database; offline Home editor and optional approximate comparisons only")
     args = parser.parse_args()
+    database = args.intl_database or args.cn_database
+    if database is not None:
+        if args.public_layouts is False or any(v is not None for v in (args.resident_workers, args.apk, args.android_serial,
+                args.resident_backend, args.resident_bundle, args.resident_runtime, args.resident_data,
+                args.replay_adb, args.layouts)):
+            parser.error("Offline database mode only supports the bundled layouts and offline data mode, not a native worker")
+        from cn_viewer import run_cn
+        try:
+            rendered = args.rendered_sprites or DERIVED / "village-viewer/rendered-sprites"
+            return run_cn(database.resolve(), args.port, ViewerServer, visual_scene, Sprites(args.sprite_archive, rendered),
+                          international=args.intl_database is not None)
+        except (OSError, ValueError, KeyError) as error:
+            parser.error(f"Cannot start offline data mode: {error}")
     if args.resident_workers is None and (args.apk or args.android_serial):
         args.resident_workers = 2
     if args.resident_workers is None and (args.resident_backend or args.resident_bundle or args.resident_runtime or args.resident_data):
         parser.error("resident backend, bundle and data options require --resident-workers")
-    backend = args.resident_backend or ("adb" if args.android_serial or args.replay_adb or sys.platform != "linux" else "linux")
+    prefer_adb = args.android_serial or args.replay_adb or (sys.platform != "linux" and not args.resident_runtime)
+    backend = args.resident_backend or ("adb" if prefer_adb else "linux")
     if args.resident_runtime and backend != "linux":
         parser.error("--resident-runtime uses the Linux backend")
     if backend == "linux" and (args.replay_adb or args.android_serial):

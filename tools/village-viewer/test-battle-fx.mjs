@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { battleEffects } from "./web/battle-fx.js";
+import { battleEffects, projectilePose } from "./web/battle-fx.js";
 
 const placements = new Map([
   [10, { kind: "building", x: 7, y: 1, width: 3, height: 3 }],
@@ -161,4 +161,13 @@ test("area effects remain bounded and reset clears all transients", () => {
   fx.reset();
   assert.equal(fx.active(2), false);
   assert.equal(paint(fx, 2).filter(([op]) => op === "translate").length, 0);
+});
+
+test("local projectile views select the correct facing and mirror only directional sets", () => {
+  const views = ["up", "side", "down"];
+  assert.deepEqual(projectilePose(views, 1, -10), {url:"up", flip:false});
+  assert.deepEqual(projectilePose(views, -5, 0), {url:"side", flip:true});
+  assert.deepEqual(projectilePose(views, 0, 1), {url:"down", flip:false});
+  assert.deepEqual(projectilePose(["arrow"], -5, 1), {url:"arrow", flip:false});
+  assert.equal(projectilePose([], 1, 0), undefined);
 });

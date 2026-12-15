@@ -7,12 +7,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from localization import MessageError
-from game_version import PROVENANCE
+from game_version import VIEWER_RELEASE as PROVENANCE
 
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = PROVENANCE["apk_version"]
-DATABASE = ROOT / f"extracts/derived/game-data-{BUILD}/game_database"
+DATA_ROOT = ROOT / (".tools/intl-inputs/190032019" if BUILD == "19.32.18" else f"extracts/derived/game-data-{BUILD}")
+DATABASE = DATA_ROOT / "game_database"
 TROOPS = DATABASE / "troops"
 MAX_UNITS = 400
 TROOP_BASE = 4_000_000

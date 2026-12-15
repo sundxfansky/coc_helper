@@ -47,7 +47,8 @@ def _installed_runtime(bundle):
                                           bundle / "lib/libg.so", bundle / "lib/libclash_sim.so"))
 
 
-def _docker_runtime(archive, bundle=None):
+def docker_amd64_image(archive):
+    """Import a private Android x86-64 rootfs; never infer its ABI from the daemon."""
     if not archive.is_file():
         raise SimulationError(f"Linux runtime not found at {archive}. Supply the RL engine’s rootfs.tar archive.")
     docker = shutil.which("docker")
@@ -55,27 +56,36 @@ def _docker_runtime(archive, bundle=None):
         raise SimulationError("Docker is required to start from rootfs.tar without installing Bionic on the host.")
     with archive.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    image = f"clash-playground-local:{digest}"
+    image = f"clash-playground-local:amd64-{digest}"
     cached = subprocess.run([docker, "image", "inspect", image], stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, timeout=15)
     if cached.returncode != 0:
         print(f"Preparing the local Docker image from {archive.name}…", flush=True)
-        imported = subprocess.run([docker, "image", "import", str(archive), image], capture_output=True,
+        imported = subprocess.run([docker, "image", "import", "--platform", "linux/amd64", str(archive), image], capture_output=True,
                                   text=True, timeout=120)
         if imported.returncode != 0:
             raise SimulationError(f"Could not prepare the Docker runtime. {imported.stderr.strip()}")
-    options = [docker, "run", "--rm", "-i", "--network", "none", "--read-only", "--cap-drop", "ALL",
-               "--security-opt", "no-new-privileges"]
+    return docker, image
+
+
+def docker_amd64_options(docker):
+    return [docker, "run", "--rm", "-i", "--platform", "linux/amd64", "--pull", "never",
+            "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+
+
+def _docker_runtime(archive, bundle=None):
+    docker, image = docker_amd64_image(archive)
+    options = docker_amd64_options(docker)
     if bundle is not None:
         if not (bundle / "lib/libg.so").is_file() or not (bundle / "assets/logic/buildings.csv").is_file():
             raise SimulationError(f"Incomplete game bundle at {bundle}.")
-        options.extend(["--volume", f"{bundle.resolve()}:{DEFAULT_BUNDLE}:ro"])
+        options.extend(["--mount", f"type=bind,src={bundle.resolve()},dst={DEFAULT_BUNDLE},readonly"])
     linker, worker, *arguments = _arguments(DEFAULT_BUNDLE, DEFAULT_LINKER)
     library_path = f"{DEFAULT_BUNDLE}/lib"
     prepared = bundle is not None and (bundle / "apk-sha256").is_file()
     if not prepared and all((PROJECT_WORKER / name).is_file() for name in ("replay-worker", "libclash_sim.so")):
         directory = "/data/local/tmp/clash-playground-worker"
-        options.extend(["--volume", f"{PROJECT_WORKER}:{directory}:ro"])
+        options.extend(["--mount", f"type=bind,src={PROJECT_WORKER},dst={directory},readonly"])
         library_path = f"{directory}:{library_path}"
         worker = f"{directory}/replay-worker"
     return [*options, "--env", f"LD_LIBRARY_PATH={library_path}", "--entrypoint", linker, image, worker, *arguments]
@@ -83,10 +93,10 @@ def _docker_runtime(archive, bundle=None):
 
 def linux_worker_command(*, archive=None, bundle=None):
     """Prefer the installed runtime, or import the RL rootfs privately into Docker."""
-    if platform.system() != "Linux" or platform.machine() not in ("x86_64", "AMD64"):
-        raise SimulationError("The resident runtime requires Linux x86-64 or WSL2.")
     if archive is not None:
         return _docker_runtime(Path(archive).resolve(), Path(bundle) if bundle is not None else None)
+    if platform.system() != "Linux" or platform.machine() not in ("x86_64", "AMD64"):
+        raise SimulationError("Use an explicit Android x86-64 --resident-runtime archive for Docker on this host.")
     candidate = Path(bundle or os.environ.get("CLASH_BUNDLE", DEFAULT_BUNDLE))
     if _installed_runtime(candidate):
         return local_worker_command(bundle=candidate)

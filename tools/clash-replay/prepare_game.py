@@ -36,14 +36,15 @@ def matching_database(path):
             and source["content_version"] == PROVENANCE["content_version"])
 
 
-def prepare_database(stage):
+def prepare_database(stage, *, provenance=None):
+    provenance = PROVENANCE if provenance is None else provenance
     raw = stage / "combat-raw-export"
     subprocess.run([sys.executable, "-B", str(GAME_TOOLS / "export_combat_data.py"),
-                    "--output-dir", str(raw), "--apk-version", PROVENANCE["apk_version"],
-                    "--apk-version-code", str(PROVENANCE["apk_version_code"]),
-                    "--apk-sha256", PROVENANCE["apk_sha256"],
-                    "--content-version", PROVENANCE["content_version"],
-                    "--content-root-sha1", PROVENANCE["fingerprint_sha"],
+                    "--output-dir", str(raw), "--apk-version", provenance["apk_version"],
+                    "--apk-version-code", str(provenance["apk_version_code"]),
+                    "--apk-sha256", provenance["apk_sha256"],
+                    "--content-version", provenance["content_version"],
+                    "--content-root-sha1", provenance["fingerprint_sha"],
                     *map(str, sorted((stage / "decoded/logic").glob("*.csv.decoded")))], check=True)
     fingerprint = json.loads((stage / "assets/fingerprint.json").read_bytes())
     mapping = stage / "asset-catalog"

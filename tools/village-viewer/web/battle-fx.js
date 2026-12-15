@@ -222,6 +222,14 @@ export function shotArcs() {
   };
 }
 
+export function projectilePose(urls, vx, vy) {
+  if (!urls?.length) return;
+  // Match the three-direction actor layout, then generalize to denser sets.
+  const angle = Math.atan2(Math.abs(vx), -vy);
+  const i = Math.min(urls.length - 1, Math.floor(angle * urls.length / Math.PI));
+  return { url:urls[i], flip:urls.length > 1 && vx < 0 };
+}
+
 function shot(ctx, row, tick, options, pixel) {
   const [id, type, x, y, dx = 0, dy = 0] = row;
   const { project, plan, projectileInfo } = options;
@@ -242,6 +250,19 @@ function shot(ctx, row, tick, options, pixel) {
   if (lift && info?.ballistic) dot(ctx, 0, lift / size, 1.6, "#2c191960");
   const moving = vx !== 0 || vy !== 0;
   const slope = arc ? options.arcs.lift(id, tick + 1) - options.arcs.lift(id, tick - 1) : 0;
+  const pose = !plan && projectilePose(info?.urls, vx, vy - slope);
+  const sprite = pose && options.sprite?.(pose.url);
+  if (sprite) {
+    // The SC arrow points down in its rest frame. Keep native position and lift.
+    if (pose.flip) ctx.scale(-1, 1);
+    if (moving && info.urls.length === 1 && info.rotate) ctx.rotate(Math.atan2(vy - slope, vx) - Math.PI / 2);
+    const span = family === "arrow" || family === "missile" ? 15 : family === "bolt" ? 10 : 8;
+    const ratio = span / Math.max(sprite.width, sprite.height);
+    const w = sprite.width * ratio, h = sprite.height * ratio;
+    ctx.drawImage(sprite.image, sprite.left, sprite.top, sprite.width, sprite.height, -w/2, -h/2, w, h);
+    ctx.restore();
+    return;
+  }
   if (moving) ctx.rotate(Math.atan2(vy - slope, vx));
   if (family === "log") {
     // A rolling log crosses the direction of travel. Use the native path

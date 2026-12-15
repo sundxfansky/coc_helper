@@ -6,10 +6,23 @@ export function clipFrame(sheet, elapsedMs) {
   return sheet.timeline ? sheet.timeline[Math.floor(phase)] : Math.floor(phase * sheet.frames / sheet.original);
 }
 
+export function craftedAppearance(item, value) {
+  const choice = item.defense?.crafted?.[value?.id];
+  if (!choice || !Array.isArray(value?.levels)) return;
+  const upgrades = value.levels.reduce((sum, level) => sum + level - 1, 0);
+  const stage = 1 + choice.thresholds.filter(limit => limit <= upgrades).length;
+  return { id: value.id, stage, sprite: choice.sprites[stage - 1] };
+}
+
 export function buildingClipKey(item, value, replaced) {
   if (replaced || item.kind !== "building") return;
   const key = item.name + "/" + item.level;
-  if (!item.defense) return key;
+  if (!item.defense || ["guardian", "hero_hall"].includes(item.defense.role)) return key;
+  if (item.defense.role === "crafting_station") {
+    const chosen = craftedAppearance(item, value);
+    if (chosen?.sprite && chosen.sprite.url === item.sprite?.url) return `${chosen.id}/${chosen.stage}`;
+    return;
+  }
   if (item.defense.role === "inferno" && value?.ammo > 0 && ["single", "multi"].includes(value.mode)) {
     return key + "/" + value.mode;
   }
@@ -185,6 +198,7 @@ export function battleClips(redraw, loadIndex = () => fetch("/api/battle-clips")
   // of unit poses, including while their images are still decoding.
   const cache = new Map(), resident = new Map(), frozenAt = new Map();
   const cues = actionTimeline();
+  let village = false;
   let preloadRuins = false, preparedVillage, preparedActions;
   let observed = false, previousTracks, finished = false;
   let index, pendingIndex, loading, enabled = false, visible = true, paused = false, tickMs = 0;
@@ -197,7 +211,7 @@ export function battleClips(redraw, loadIndex = () => fetch("/api/battle-clips")
   }
 
   function sheetEntry(key, pin) {
-    if (!enabled || !visible) return;
+    if ((!enabled && !village) || !visible) return;
     const sheet = index?.sheets?.[key];
     if (!sheet) return;
     const pinned = resident.get(key);
@@ -216,14 +230,19 @@ export function battleClips(redraw, loadIndex = () => fetch("/api/battle-clips")
         const [x, y, width, height] = sheet.bounds;
         for (let i = 0; i < sheet.frames; i++) {
           entry.frames.push({ image, left: i % sheet.columns * sheet.w + x,
-            top: Math.floor(i / sheet.columns) * sheet.h + y, width, height });
+            top: Math.floor(i / sheet.columns) * sheet.h + y, width, height, rest: sheet.rest });
         }
         entry.ready = !paused;
-        if (enabled && visible && !paused) {
+        if ((enabled || village) && visible && !paused) {
           if (entry.onGround) refreshGround();
           else if (entry.inMotion) redraw();
         }
       };
+      entry.loaded = new Promise(resolve => {
+        const decode = image.onload;
+        image.onload = () => { decode(); resolve(); };
+        image.onerror = resolve;
+      });
       image.decoding = "async";
       image.src = "/battle-clips/" + key + ".png?v=" + [sheet.w, sheet.h, sheet.frames].join("-");
     }
@@ -291,9 +310,10 @@ export function battleClips(redraw, loadIndex = () => fetch("/api/battle-clips")
       visible = show;
       if (!show) clearObservations();
       // Debris is baked into the cached ground even when actors are moving.
-      if (enabled) refreshGround();
+      if (enabled || village) refreshGround();
     },
     configure(on, step, hold = false, destruction = true) {
+      village = false;
       finished = false;
       preloadRuins = destruction;
       if (visible && (enabled !== on || (on && hold !== paused))) redraw();
@@ -317,26 +337,56 @@ export function battleClips(redraw, loadIndex = () => fetch("/api/battle-clips")
       enabled = on;
       tickMs = step;
     },
-    reset() {
+    // A seek discards events, but the same recording still uses the same sheets.
+    async prime(actors) {
+      if (!enabled || !visible || paused) return;
+      this.ready(true);
+      await loading;
+      if (!index || paused || !enabled) return;
+      const warm = new Set();
+      for (const actor of actors) {
+        const poses = index.actors[actor];
+        for (const name of ["idle", "walk", "attack"]) {
+          for (const key of poses?.[name] ?? []) {
+            if (warm.size < 24) warm.add(key);
+          }
+        }
+      }
+      await Promise.all([...warm].map(key => sheetEntry(key, false)?.loaded));
+    },
+    reset(keepSheets = false) {
       finished = false;
-      enabled = false;
+      enabled = village = false;
+      tickMs = 0;
       paused = false;
       if (pendingIndex) index = pendingIndex;
       pendingIndex = undefined;
-      cache.clear();
-      resident.clear();
+      if (!keepSheets) {
+        cache.clear();
+        resident.clear();
+      }
       preparedVillage = preparedActions = undefined;
       clearObservations();
     },
-    ready(isometric) {
-      if (!enabled || !visible || !isometric) return false;
+    // Preview shares the atlas cache, but never observes combat, preloads
+    // destruction art or advances a replay clock.
+    villageReady(active) {
+      village = active && !enabled && !tickMs && !paused;
+      return village && this.ready(true, true);
+    },
+    villageFrame(key, id, ms) {
+      const sheet = village && visible && index?.buildings[key];
+      if (sheet) return frame(sheet, ms + (id % 29) * 71);
+    },
+    ready(isometric, preview = false) {
+      if (!(enabled || (preview && village)) || !visible || !isometric) return false;
       if (!loading && !paused) {
         loading = loadIndex().then(data => {
           if (data?.version === 1 && data.actors && data.buildings && data.sheets) {
             if (paused) pendingIndex = data;
             else {
               index = data;
-              if (enabled && visible) refreshGround();
+              if ((enabled || village) && visible) refreshGround();
             }
           }
         }).catch(() => { /* Keep the original art if local clips cannot be read. */ });
@@ -414,8 +464,45 @@ export function battleClips(redraw, loadIndex = () => fetch("/api/battle-clips")
           if (pose) return pose;
         }
       }
+      // Sleeping builders are village-only, never displayed on an armed hut.
+      if (placement?.name === "Builders Hut" || placement?.name === "BOBs Hut") return;
       const sheet = index?.buildings[key];
       if (sheet) return frame(sheet, now * tickMs + (id % 29) * 71);
+    },
+    // Tower actors are decoration attached to a placement, not independent
+    // combat units. Use only observed launch directions, never pick a target.
+    crew(key, id, time, frozen) {
+      if (!visible || !(village || enabled)) return;
+      const crew = index?.settings?.[key]?.crew;
+      const poses = index?.actors[crew?.actor];
+      if (!crew?.positions || !poses?.idle) return;
+      const now = village ? time : clock(id, time, frozen);
+      const cue = !village && !finished && cues.buildings.get(id);
+      const elapsed = (now - (cue?.shot ?? -Infinity)) * tickMs;
+      const result = [];
+      for (const [i, [x, y]] of crew.positions.entries()) {
+        const angle = cue?.volley?.angles[i] ?? cue?.aim ?? cue?.angle;
+        const radians = (angle ?? 45) * Math.PI / 180;
+        const dx = Math.cos(radians), dy = Math.sin(radians);
+        const direction = clipDirection(dx, dy);
+        const shot = poses.attack?.[direction];
+        const attack = index.sheets[shot];
+        const firing = attack && Number.isFinite(elapsed) && elapsed >= 0 && (!cue.volley || i < cue.volley.angles.length);
+        // A projectile is first seen at release, not when the wind-up began.
+        const ms = firing ? elapsed + crew.actionFrame * 1000 / attack.fps : Infinity;
+        const fire = firing && ms < attack.original * 1000 / attack.fps;
+        const source = fire ? shot : poses.idle[direction];
+        const sheet = index.sheets[source];
+        const phase = (village ? time : now * tickMs) + (id % 29) * 71 + i * 173;
+        const image = frame(source, fire ? ms : phase);
+        // Fall back to the complete still until *all* the actors are decoded.
+        if (!image || !sheet?.ground) return;
+        const flip = dx < dy;
+        const [gx, gy] = sheet.ground;
+        result.push({ image, flip, x: x - (flip ? image.width - gx : gx) * crew.scale,
+          y: y - gy * crew.scale, scale: crew.scale, moving: sheet.frames > 1 });
+      }
+      return result;
     },
     actor(actor, tick, frozen, victoryMs) {
       // The supplied alternate pet skin is the non-attacking variant.

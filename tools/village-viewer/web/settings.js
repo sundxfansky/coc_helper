@@ -2,7 +2,7 @@ import {api, language, locale, t} from "./i18n.js";
 import {installLandscapes, selectLandscape} from "./landscapes.js";
 
 const key = "playground.appearance.v1";
-const defaults = {theme:"dark", background:"auto", dim:20, grid:true, motion:false, numbers:false, troopBar:false};
+const defaults = {theme:"dark", background:"auto", dim:20, grid:document.documentElement.dataset.nativeBuild !== "190032019", motion:false, numbers:false, troopBar:false};
 const root = document.documentElement;
 const dialog = document.getElementById("app-settings");
 const form = document.getElementById("settings-form");
@@ -87,7 +87,11 @@ function appearance(values) {
   }
   root.dataset.theme = values.theme;
   root.dataset.scene = values.background;
-  root.dataset.motion = values.motion ? "reduced" : "normal";
+  const motion = values.motion ? "reduced" : "normal";
+  if (root.dataset.motion !== motion) {
+    root.dataset.motion = motion;
+    document.dispatchEvent(new Event("playground-motion"));
+  }
   root.style.setProperty("--light", String(1 - values.dim / 100));
   selectLandscape(values.background);
   if (values.theme === "clash" || (values.background !== "plain" && stage)) loadBackgrounds();

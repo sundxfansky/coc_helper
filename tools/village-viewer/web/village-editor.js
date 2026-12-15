@@ -817,7 +817,7 @@ function actions() {
 
 async function start() {
   try {
-    const [response,plans]=await Promise.all([api("/api/village-catalogue"),plansFor("capital").catch(()=>[])]);
+    const [response,plans]=await Promise.all([api("/api/village-catalogue"),KINDS.includes("capital") ? plansFor("capital").catch(()=>[]) : []]);
     if(!response.ok) throw Error();
     catalogue=await response.json();
     catalogue.districtObstacles={};

@@ -8,7 +8,7 @@ from armies import MAX_UNITS, read_army
 from attack_plan import BATTLE_SECONDS, PLACE_ATTACKER, TICK_MS, TILE_UNITS, compile_attack, deployable, tick_at_second
 from battle_modifiers import native_modifier
 from defense_profile import HERO_FLAG, HERO_HALL, LEGACY_HOME_HERO_ALTARS, REPLAY_STATE, ROTATING, apply_defending_heroes, apply_placement_settings
-from game_version import PROVENANCE
+from game_version import VIEWER_RELEASE as PROVENANCE
 from localization import MessageError, tr
 
 
@@ -17,7 +17,8 @@ DERIVED = ROOT / "extracts/derived"
 BUILD = PROVENANCE["apk_version"]
 MAX_AUTOMATIC_UNITS = 60
 LOCAL_TEMPLATE = DERIVED / f"offline-replay-{BUILD}/th19-yeti9-local.json"
-TEMPLATE = LOCAL_TEMPLATE if LOCAL_TEMPLATE.is_file() else ROOT / f"examples/reference-{BUILD}/attack.json"
+# 19.32.18 uses the repository's 19.32.4 calendar/globals as a scenario seed.
+TEMPLATE = LOCAL_TEMPLATE if LOCAL_TEMPLATE.is_file() else ROOT / "examples/reference-19.32.4/attack.json"
 
 
 class ReplayUnavailable(RuntimeError):

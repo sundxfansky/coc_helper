@@ -46,13 +46,14 @@ def _placement_art(sprites, mode, name, rows, entry):
 
 
 @lru_cache(maxsize=2)
-def catalogue(sprites=None):
+def catalogue(sprites=None, *, database=None):
+    database = DATABASE if database is None else database
     # Capital records have no GlobalID. Keep keys local to a mode and join by table and name.
     modes = {"home": {}, "builder": {}, "capital": {}}
     files = {}
     preview_only = {}
     for table in ("buildings", "traps", "hero_flags", "capital_buildings", "capital_traps"):
-        for path in sorted((DATABASE / table).glob("*.json")):
+        for path in sorted((database / table).glob("*.json")):
             entity = json.loads(path.read_bytes())
             name = entity["identity"]["name"]
             rows = [row["raw_fields"] for row in entity["rows"]]
@@ -128,7 +129,7 @@ def catalogue(sprites=None):
             if mode == "home":
                 files[key] = (table, path)
     districts = sorted((json.loads(p.read_bytes())
-                        for p in (DATABASE / "capital_districts").glob("*.json")),
+                        for p in (database / "capital_districts").glob("*.json")),
                        key=lambda item: item["identity"]["record_start_csv_row"])
     areas = {}
     for district in districts:
@@ -136,7 +137,7 @@ def catalogue(sprites=None):
         areas[district["identity"]["name"]] = [
             int(fields["DeployArea" + key]) for key in ("X", "Y", "Width", "Height")]
     terrain = {}
-    for path in sorted((DATABASE / "capital_obstacles").glob("*.json")):
+    for path in sorted((database / "capital_obstacles").glob("*.json")):
         row = json.loads(path.read_bytes())["rows"][0]["raw_fields"]
         if row.get("IsTombstone") == "TRUE":
             continue
@@ -146,7 +147,7 @@ def catalogue(sprites=None):
             "buildable": row["IsBuildable"] == "TRUE", "jumpable": row.get("Jumpable") == "TRUE",
             "url": sprites.references.get(("editor-decos_cc", row["ExportName"])) if sprites else None,
         }
-    margin = next((DATABASE / "globals").glob("capital-building-no-deploy-margin-*.json"))
+    margin = next((database / "globals").glob("capital-building-no-deploy-margin-*.json"))
     data = {"modes": modes, "previewOnly": preview_only, "districts": list(areas), "deployAreas": areas, "terrainArt": terrain,
             "deployMargin": int(json.loads(margin.read_bytes())["rows"][0]["raw_fields"]["NumberValue"])}
     return data, files
@@ -206,7 +207,7 @@ def home_preview(path, modified, th, aliases_path):
     return json.dumps(items, separators=(",", ":")).encode()
 
 
-def home_village(document, th):
+def home_village(document, th, *, database=None):
     """Only allow authored Home layouts through to the Home simulation.
 
     Never accept raw native IDs, dimensions, definitions or level indexes from a client.
@@ -223,7 +224,8 @@ def home_village(document, th):
     items = boards[0].get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= HOME_SIZE ** 2:
         raise ValueError("Invalid editor layout")
-    data, files = catalogue()
+    data, files = catalogue(database=database) if database is not None else catalogue()
+    database = DATABASE if database is None else database
     palette = data["modes"]["home"]
     objects, definitions, occupied, halls = [], {}, set(), []
     for i, item in enumerate(items):
@@ -254,7 +256,7 @@ def home_village(document, th):
                         "data": {"table": table, "global_id": gid, "name": key}})
     if halls != [th]:
         raise ValueError("Expected exactly one matching Town Hall")
-    provenance = json.loads((DATABASE / "manifest.json").read_bytes())["provenance"]
+    provenance = json.loads((database / "manifest.json").read_bytes())["provenance"]
     digest = hashlib.sha256(json.dumps(objects, sort_keys=True).encode()).hexdigest()
     return {"generation": {"mode": "editor", "target_town_hall_level": th},
             "provenance": {"source_apk_sha256": provenance["apk_sha256"], "source_jcl_sha256": digest,

@@ -30,13 +30,18 @@ def read_decoded_table(path: Path) -> DecodedTable:
     if len(rows) < 2:
         raise ValueError(f"table lacks schema rows: {path}")
 
+    # These CN K2 graphics overrides key their rows by Geometry, not Name.
+    field = "Geometry" if path.name in {
+        "double_sided_overrides_k2.csv.decoded", "near_clip_overrides_k2.csv.decoded",
+        "render_overrides_k2.csv.decoded",
+    } else "Name"
     for type_index in range(1, len(rows)):
         columns, source_types = rows[type_index - 1], rows[type_index]
         if len(columns) != len(source_types):
             continue
-        if "Name" not in columns or not all(value in SOURCE_TYPES for value in source_types):
+        if field not in columns or not all(value in SOURCE_TYPES for value in source_types):
             continue
-        key_index = columns.index("Name")
+        key_index = columns.index(field)
         if source_types[key_index] != "String":
             continue
         data = rows[type_index + 1 :]
@@ -55,4 +60,4 @@ def read_decoded_table(path: Path) -> DecodedTable:
             rows=data,
             key_index=key_index,
         )
-    raise ValueError(f"could not locate typed Name schema in {path}")
+    raise ValueError(f"could not locate typed {field} schema in {path}")

@@ -13,6 +13,12 @@ export function sampledTimeline(snapshots, render, {
   let observed;
 
   return {
+    reset() {
+      index = -1;
+      moving.clear();
+      trailFrom.clear();
+      observed = undefined;
+    },
     get nextTick() { return snapshots[index + 1]?.[0] ?? Infinity; },
     get moving() { return moving.size > 0; },
     draw(tick) {
@@ -82,6 +88,8 @@ export function replayPlayback(replay, settings, callbacks) {
   let orderIndex = 0;
   let timer;
   let stopped = false;
+  let finished = false;
+  let paused = false;
 
   function drawState(now, tick, done) {
     if (callbacks.clock?.(tick, done)) lastDraw = now;
@@ -146,14 +154,17 @@ export function replayPlayback(replay, settings, callbacks) {
   }
 
   function advance(now, instant = false, settingsUpdate) {
-    if (stopped) return;
+    if (stopped || finished) return;
     clearTimeout(timer);
-    elapsed = Math.min(duration, elapsed + Math.max(0, now - lastTime) * speed);
-    lastTime = now;
+    if (!paused) {
+      elapsed = Math.min(duration, elapsed + Math.max(0, now - lastTime) * speed);
+      lastTime = now;
+    }
     if (settingsUpdate) {
       speed = settingsUpdate.speed;
       interval = 1000 / settingsUpdate.fps;
     }
+    if (paused && !instant) return;
     if (finalOnly || instant) elapsed = duration;
     const done = elapsed >= duration;
     const untilDraw = interval - (now - lastDraw);
@@ -168,7 +179,7 @@ export function replayPlayback(replay, settings, callbacks) {
       lastProgress = now;
     }
     if (done) {
-      stopped = true;
+      finished = true;
       callbacks.finish();
     } else {
       schedule(now);
@@ -177,6 +188,45 @@ export function replayPlayback(replay, settings, callbacks) {
 
   return {
     start() { advance(performance.now(), settings.instant); },
+    get paused() { return paused; },
+    pause() {
+      if (paused || stopped || finished) return;
+      const now = performance.now();
+      lastProgress = -Infinity;
+      advance(now);
+      if (finished) return;
+      clearTimeout(timer);
+      paused = true;
+      callbacks.pause?.(true);
+    },
+    resume() {
+      if (!paused || stopped || finished) return;
+      const now = performance.now();
+      for (const marker of markers.values()) marker.expires += now - lastTime;
+      lastTime = now;
+      paused = false;
+      callbacks.pause?.(false);
+      advance(now);
+    },
+    seek(ms) {
+      if (stopped || finalOnly || !Number.isFinite(ms)) return;
+      clearTimeout(timer);
+      const now = performance.now();
+      // Buildings are deltas. Reapply the prefix, then sample the other layers
+      // at the target tick. Never issue another engine request while scrubbing.
+      if (finished) paused = true;
+      finished = false;
+      elapsed = Math.max(0, Math.min(duration, ms));
+      lastTime = lastProgress = now;
+      lastDraw = -Infinity;
+      frameIndex = orderIndex = 0;
+      markers.clear();
+      for (const layer of [actors, shots, beams, spells, defenses]) layer?.reset();
+      callbacks.reset?.(paused);
+      drawState(now, elapsed / tickMs, elapsed === duration);
+      callbacks.progress(elapsed, duration);
+      if (!paused) schedule(now);
+    },
     update(next) { advance(performance.now(), next.instant, next); },
     finish() { advance(performance.now(), true); },
     stop() { stopped = true; clearTimeout(timer); },
