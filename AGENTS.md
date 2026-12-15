@@ -34,6 +34,7 @@
 node --test tools/village-viewer/test-*.mjs
 node tools/village-viewer/check-language.cjs         # 原生战斗 8795
 node tools/village-viewer/check-language.cjs --data  # 数据版 8796
+node tools/village-viewer/check-crafted-defense.cjs # 精工当季选项和界面
 .tools/art-python/bin/python -B .agents/skills/nathannt-apk-port/scripts/port.py --help
 git diff --check
 ```

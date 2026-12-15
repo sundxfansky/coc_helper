@@ -29,7 +29,7 @@
 
 在 `?layout=th18-9117ac9f11d4cb08` 中点选 (23, 27) 的精工站，或在 `?layout=th19-2f03efe41b696c5f` 中点选 (25, 20)。在左栏 `Crafted defense` 选择后，地图和检查器同步变图。`Visual stage` 是外观阶段，不是平台等级。三项模块分别减去初始的 1 级再求和，达到 9、18、27 时切换到第二、三、四阶段。18 本三项最高各 7 级，19 本可各 10 级。选择 `Empty station` 恢复平台。
 
-提取依据是同一包的 `seasonal_defense → seasonal_defense_archetypes → special_abilities`，按当前数据库最后一季（Season5）的 `OverrideSWF` 和 `OverrideExportName` 读取。火箭炮第四阶段对应 `capital_mortar_lvl5`，不要把阶段号直接拼成素材名。迷你亡灵巢四阶段和火箭炮第四阶段有待机循环，哥布林投掷器不在待机时播放装填。仅更新这部分时，可在下面的导入命令中加 `--scenery-only`，保留原有战斗索引，之后重启 8795。
+提取依据是同一包的 `seasonal_defense → seasonal_defense_archetypes → special_abilities`，按 19.32.18 明确配置的当前 Season4 读取；包内 Season5 是预置未来数据，不能按表格最后一季选择。当前三项为地狱蜡烛、英雄猎杀台和生日蛋糕，每项四阶段；Season5 的火箭炮、迷你亡灵巢和哥布林投掷器不是 19.32.18 当前选项。仅更新这部分时，可在下面的导入命令中加 `--scenery-only`，保留原有战斗索引，之后重启 8795。
 
 ### 换新版 APK
 

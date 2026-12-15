@@ -19,6 +19,9 @@ import zstandard
 from PIL import Image
 from sc_studio.document import Document
 
+from crafted_defenses import season_archetypes
+from game_version import ACTIVE_SEASONAL_DEFENSE, INTL_190032019
+
 ROOT = Path(__file__).resolve().parents[2]
 INPUT = ROOT / ".tools/intl-inputs/190032019"
 ART = ROOT / "extracts/derived/village-viewer/apk-190032019"
@@ -598,11 +601,9 @@ class Importer:
             if sheet:
                 self.index["buildings"][label] = sheet
 
-        # Use the same last season and stage order as crafted_defenses.py.
-        for row in rows("seasonal_defense"):
-            if row["Name"]:
-                season = []
-            season.append(row["Archetypes"])
+        # Future seasons can already be bundled. Match the viewer's active season.
+        season = season_archetypes(list(rows("seasonal_defense")),
+                                   ACTIVE_SEASONAL_DEFENSE.get(INTL_190032019["apk_version"]))
         choices = {
             r["SpecialAbility"]: r["Name"]
             for r in rows("seasonal_defense_archetypes")

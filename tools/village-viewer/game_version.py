@@ -17,6 +17,10 @@ INTL_190032019 = {
     "fingerprint_sha": "3277b8ec47ace6e09596a4c7f0cd16acce518dca",
 }
 
+# Active event selection is separate from APK provenance and its pinned hash fields.
+# This build bundles Season 5 early; Season 4 is the live selection.
+ACTIVE_SEASONAL_DEFENSE = {"19.32.18": "Season4"}
+
 # Select once before importing the viewer. The upstream preparation CLI keeps
 # its original PROVENANCE even when the new viewer is running.
 VIEWER_RELEASE = PROVENANCE

@@ -19,6 +19,12 @@ def main(repo, root):
     serve.BATTLE_CLIPS = art / "battle-clips"
     sprites = serve.Sprites(None, art / "rendered-sprites")
     crafted_defenses.DATABASE = db
+    from game_version import INTL_190032019, PROVENANCE
+    profile = json.loads((root / "inputs/inputs.json").read_bytes())
+    release = profile.get("source", {}).get("apk_sha256")
+    crafted_defenses.VIEWER_RELEASE = (INTL_190032019 if release == INTL_190032019["apk_sha256"]
+                                       else PROVENANCE)
+    crafted_defenses._season_choices.cache_clear()
     craft = crafted_defenses._season_choices()
     plans = {
         name: {

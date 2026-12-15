@@ -188,7 +188,9 @@ def audit(repo, root, info):
             and set(plan["sprites"]) <= static,
             "Missing crafted stage: " + name,
         )
-    season = [r["Name"] for r in rows(root, "seasonal_defense") if r["Name"]][-1]
+    from game_version import ACTIVE_SEASONAL_DEFENSE, INTL_190032019
+    season = ACTIVE_SEASONAL_DEFENSE[INTL_190032019["apk_version"]] if src["apk_sha256"] == INTL_190032019["apk_sha256"] else \
+        [r["Name"] for r in rows(root, "seasonal_defense") if r["Name"]][-1]
     stats = {
         "static": len(static),
         "placementRows": len(viewer["placements"]),
@@ -210,8 +212,6 @@ def audit(repo, root, info):
         "season": season,
         "crafted": plans,
     }
-    from game_version import INTL_190032019
-
     if src["apk_sha256"] == INTL_190032019["apk_sha256"]:
         for key, value in {
             "static": 1763,
@@ -225,12 +225,13 @@ def audit(repo, root, info):
             "idle": 181,
             "idleFrames": 9127,
             "mergedSheets": 4358,
-            "season": "Season5",
+            "season": "Season4",
         }.items():
             check(stats[key] == value, f"19.32.18 regression: {key} = {stats[key]}")
         check(
             sum(stats["towerCrews"].values()) == 58
             and len(plans) == 3
+            and set(plans) == {"Inferno Candle", "Headhunter Tower", "Cake Thrower"}
             and all(v["thresholds"] == [9, 18, 27] for v in plans.values()),
             "19.32.18 layered art regression",
         )

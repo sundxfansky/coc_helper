@@ -31,7 +31,7 @@ rg -n '190032019|19\.32\.18' ./*.command
 - 附件头逻辑路径 → SC6/SCTX、ASTC → 时间轴、层矩阵与裁剪。`art/rendered-sprites/` 含建筑、独立底座、完整塔、空塔、图标等；`reference-sprites/` 含地景和城墙。上版 1763 静态图、591 个已支持主村等级精确命中、20 级城墙。`outsideViewerStyles` 的 Grand Warden Altar、Royal Champion Altar 是上版范围外对象；关注新增项。新增 `ExportNameBase` 需核实它是地面细节还是重复阴影。
 - `battle-clips/index.json` 主战斗图集与 `scenery-extra.json` 待机/人物必须分开生成，合并时相同哈希去重，勿覆盖主索引。上版 4177 张主图集、100365 帧、185 个单位 ID、910 个等级组合；建筑废墟 211、转向 44、激活 6。村庄待机 181 组、9127 帧，合并 4358 张。新增单位检查 `animations.csv`、方向、攻击帧与锚点；不要循环播放装填或库存动画。
 - `DefenderCharacter` 是动画组而非兵种 ID。`DefenderCount`、`DefenderZ` 逐级空白继承首行，区分离塔出战单位。上版箭塔 21、法师塔 17、炸弹塔 13、多管箭塔 5（每塔三人）、超级法师塔 2。`layered/` 全图与 `tower-bodies/` 空塔尺寸相同但像素不同。关闭动画时人物仍在，冻结、被毁时人物随塔。核对 `settings.crew` 和 `actors[crew/...]` 的待机、攻击及朝向。
-- 依 `seasonal_defense` 最后一季、`seasonal_defense_archetypes`、`seasonal_defense_modules`、`special_abilities` 的 `OverrideSWF` 与 `OverrideExportName` 取精工图。上版 Season5 三类四阶共 12 图，三模块各扣 1 级再相加，阈值 9/18/27；18 本最高第三阶、19 本第四阶；火箭炮四阶为 `capital_mortar_lvl5`，勿拼接阶段号。新季核对门槛、模块 ID、中文名和清空恢复平台。
+- 依当前版本明确标注的 `seasonal_defense` 活动季（不能默认选表中最后一季，安装包可能预置未来季）、`seasonal_defense_archetypes`、`seasonal_defense_modules`、`special_abilities` 的 `OverrideSWF` 与 `OverrideExportName` 取精工图。19.32.18 当前 Season4：地狱蜡烛、猎手塔、蛋糕投掷器各四阶段共 12 图；Season5 虽随包发布但不是当前选项，三模块各扣 1 级再相加，阈值 9/18/27；18 本最高第三阶、19 本第四阶；火箭炮四阶为 `capital_mortar_lvl5`，勿拼接阶段号。新季核对门槛、模块 ID、中文名和清空恢复平台。
 - `shots.json` 依据投射物定义、方向组和旋转标志生成，某些方向组另有默认图，必须同时保留。上版 547/555；6 个 `dummy_particle`、2 个 `merged_archer_scattershot_projectile_lvl1` 无独立图。核查新增缺图，报告 3D、粒子或混合模式限制，不用网络素材代替。
 
 ## 4. 原生与网页是单独门槛

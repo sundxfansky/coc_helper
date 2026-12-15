@@ -4,6 +4,7 @@ import json
 from functools import lru_cache
 
 from armies import DATABASE
+from game_version import ACTIVE_SEASONAL_DEFENSE, VIEWER_RELEASE
 from localization import MessageError
 
 
@@ -29,10 +30,33 @@ def _fields(record):
     return [row["raw_fields"] for row in record["rows"]]
 
 
+def season_archetypes(season_records, active_season=None):
+    """Return archetypes for the active event, not the last future row in the bundle."""
+    grouped = {}
+    current = None
+    for row in season_records:
+        fields = row.get("raw_fields", row)
+        if fields.get("Name"):
+            current = fields["Name"]
+            grouped[current] = []
+        if current is not None and fields.get("Archetypes"):
+            grouped[current].append(fields["Archetypes"])
+    if active_season is None:
+        active_season = ACTIVE_SEASONAL_DEFENSE.get(VIEWER_RELEASE["apk_version"])
+    if active_season is None:
+        active_season = next(reversed(grouped), None)
+    if active_season not in grouped:
+        raise ValueError(f"Active seasonal defense {active_season!r} is absent from game data")
+    return grouped[active_season]
+
+
 @lru_cache(maxsize=1)
 def _season_choices():
     seasons = _records("seasonal_defense")
-    season_id, season = max(seasons.values(), key=lambda entry: entry[0])
+    if not seasons:
+        raise ValueError("No seasonal defense records in the pinned game database")
+    active = ACTIVE_SEASONAL_DEFENSE.get(VIEWER_RELEASE["apk_version"])
+    season_id, season = seasons[active] if active else next(reversed(seasons.values()))
     archetypes = _records("seasonal_defense_archetypes")
     modules = _records("seasonal_defense_modules")
     abilities = _records("special_abilities")
