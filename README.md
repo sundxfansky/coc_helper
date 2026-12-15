@@ -10,7 +10,7 @@
 - 主程序在 `tools/`，启动和验证文档在 `macos/`，阵型在 `examples/villages/`。本地已有的游戏数据、Python 环境、Docker 工具和资源在隐藏目录 `.tools/`、`extracts/derived/`；不要只复制 Git 已跟踪的文件。Finder 中按 `⌘⇧.` 显示隐藏文件。
 - 原生服务使用本机 Android NDK 和独立 Colima 目录 `~/.local/share/cochelper/vm`。Docker 镜像内只保留运行国际服 x86_64 回放所需的 Android API 34 用户态归档；项目不含 Android SDK、系统镜像或模拟器。前台运行时按 Ctrl+C 关 Web，关闭本目录服务后可用 `./检查国际服Docker.command stop` 关专属 VM。不要移动运行中的 VM。
 - 当前整理范围只保留国际服 19.32.18。国服生成数据、APK 全量验证副本、Android SDK/模拟器和旧调试副本已从 COCHelper 移除；源代码及历史说明仍保留。
-- 换包时向 Codex 说「使用 `$nathannt-apk-port` 在 COCHelper 迁移我提供的新版 APK，保留旧版」。Skill 备份为 `macos/nathannt-apk-port.zip`。详见[贴图说明](macos/NathanNT贴图说明.md)和[原生验证](macos/Docker国际服验证.md)。下方上游文档中 19.32.4 属于原始参考版本。
+- 换包时向 Codex 说「使用 `$nathannt-apk-port` 在 COCHelper 迁移我提供的新版 APK，保留旧版」。[项目 Skill](.agents/skills/nathannt-apk-port/SKILL.md) 随仓库更新，无需解压或全局安装。首次检出需自行准备 APK 和[本地依赖](.agents/skills/nathannt-apk-port/references/porting.md)，启动器依赖的运行资源不包含在 Git 中。详见[贴图说明](macos/NathanNT贴图说明.md)和[原生验证](macos/Docker国际服验证.md)。下方上游文档中 19.32.4 属于原始参考版本。
 
 ---
 

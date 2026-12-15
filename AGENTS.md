@@ -1,0 +1,28 @@
+# COCHelper 开发约定
+
+当前维护国际服 19.32.18（构建 190032019）的 macOS 离线工作流。上游 19.32.4 是独立参考版本。没有明确要求时，不改国服和 ARM64 实验。
+
+## 入口与目录
+
+- `tools/game-data/` 处理数据表，`tools/clash-replay/` 负责原生回放，`tools/village-viewer/` 包含本地服务和前端。`macos/` 存放启动支持脚本与验证记录。
+- 环境已准备好时，`./启动国际服原生战斗.command --no-open` 使用 8795；`./启动国际服数据版.command` 使用 8796，数据版结果不是原生战果。不要为了测试停止已有服务或重建正在使用的运行环境。
+
+## APK 迁移
+
+检查新包、对比版本、更新 APK 数据或美术、验收原生兼容性时，先读仓库内的 [nathannt-apk-port](.agents/skills/nathannt-apk-port/SKILL.md)，使用同目录脚本，不依赖全局副本。普通前端改动不需要重新导入 APK。
+
+- 使用用户提供的本地 APK，候选版本单独存放。未经确认不要切换默认版本、覆盖已验证数据或清理旧版本。
+- 不提交 APK、提取的数据库和美术、原生库、`.tools/`、`extracts/derived/` 或本机构建产物。Skill 直接维护源文件，不再生成备份 ZIP。
+- 数据、美术、原生回放和实时模式分别验收。缺少依赖时注明跳过的项目，不用旧版健康检查替代新版实测。
+
+## 验证
+
+从仓库根目录按改动范围运行。Python 示例使用已配置的本地环境；新检出需另行准备依赖。
+
+```sh
+.tools/mac-python/bin/python -B -m unittest discover -s tools/village-viewer
+.tools/mac-python/bin/python -B -m unittest discover -s tools/clash-replay/tests -p 'test_intl_runtime.py'
+node --test tools/village-viewer/test-*.mjs
+.tools/art-python/bin/python -B .agents/skills/nathannt-apk-port/scripts/port.py --help
+git diff --check
+```

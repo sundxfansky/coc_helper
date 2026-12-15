@@ -1,0 +1,4 @@
+interface:
+  display_name: "NathanNT APK 版本迁移"
+  short_description: "从本地部落冲突 APK 迁移战斗数据、贴图和动画，分层验收原生兼容性"
+  default_prompt: "使用 $nathannt-apk-port 将我提供的新版 APK 迁移到本地 NathanNT 项目，保留旧版并分别验证数据、美术和原生战斗。"

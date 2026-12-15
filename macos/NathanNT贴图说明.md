@@ -33,7 +33,7 @@
 
 ### 换新版 APK
 
-本机已安装 Codex Skill `$nathannt-apk-port`。给出新版 APK 路径后，在独立的 `.tools/apk-ports/<versionCode>-<摘要前12位>/` 重建、校验并对照上版。19.32.18 的干净基准为 `.tools/apk-ports/190032019-69b2c31a0080/verified.json`。新版本不会复用 8795 或修改原有目录。`inputs/`、`art/` 通过不代表原生 Worker 已兼容；原生验证按独立构建进行。下节默认命令只用于原来的 19.32.18，不能拿来切换版本。
+使用仓库内的 [Codex Skill `$nathannt-apk-port`](../.agents/skills/nathannt-apk-port/SKILL.md)。给出新版 APK 路径后，在独立的 `.tools/apk-ports/<versionCode>-<摘要前12位>/` 重建、校验并对照上版。19.32.18 的本地对比基准由 `.tools/release-baselines/190032019/` 中的两个摘要和现有运行数据、贴图组成，不随 Git 分发。新版本不会复用 8795 或修改原有目录。`inputs/`、`art/` 通过不代表原生 Worker 已兼容；原生验证按独立构建进行。下节默认命令只用于原来的 19.32.18，不能拿来切换版本。
 
 ### 重建本地资源
 
