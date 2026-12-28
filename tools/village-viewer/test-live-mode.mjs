@@ -29,6 +29,74 @@ function installTimers(t) {
   return timers;
 }
 
+test("a waiting guest polls in place and enters the battle once as a fresh start", async t => {
+  const timers = installTimers(t);
+  const states = [], positions = [];
+  const replies = [
+    {id:"ticket", status:"queued", position:2},
+    {id:"ticket", status:"queued", position:1},
+    {id:"ticket", status:"preparing", tick:0},
+  ];
+  globalThis.fetch = async (url, options) => {
+    if (url.pathname === "/api/live") assert.equal(replies.length, 3);
+    else {
+      assert.equal(url.pathname, "/api/live/ticket/step");
+      if (JSON.parse(options.body).control === "close") return Response.json({status:"closed"});
+      assert.equal(options.body, "{}");
+    }
+    const state = replies.shift();
+    return Response.json(state, {status:state.status === "queued" ? 202 : 200});
+  };
+  const battle = liveBattle((state, cause) => states.push([state.status, cause]), assert.fail, p => positions.push(p));
+  await battle.start({});
+  await battle.send({control:"pause"});
+  assert.deepEqual(positions, [2]);
+  assert.deepEqual(states, []);
+  await [...timers.values()][0]();
+  assert.deepEqual(positions, [2, 1]);
+  await [...timers.values()][0]();
+  assert.deepEqual(states, [["preparing", "start"]]);
+  await battle.close();
+  assert.equal(timers.size, 0);
+});
+
+test("cancelling during queue promotion releases the same ticket and ignores a late reply", async t => {
+  const timers = installTimers(t);
+  const pending = deferred(), started = deferred();
+  const closed = [];
+  globalThis.fetch = async (url, options) => {
+    if (url.pathname === "/api/live") return Response.json({id:"one", status:"queued", position:1}, {status:202});
+    if (JSON.parse(options.body).control === "close") {
+      closed.push([url.pathname, options.keepalive]);
+      return Response.json({status:"closed"});
+    }
+    started.resolve();
+    return pending.promise;
+  };
+  const battle = liveBattle(assert.fail, assert.fail);
+  await battle.start({});
+  const admission = [...timers.values()][0]();
+  await started.promise;
+  await battle.close();
+  pending.resolve(Response.json({id:"one", status:"preparing"}));
+  await admission;
+  assert.deepEqual(closed, [["/api/live/one/step", true]]);
+  assert.equal(timers.size, 0);
+});
+
+test("an expired identity stops queue polling", async t => {
+  const timers = installTimers(t);
+  const errors = [];
+  globalThis.fetch = async url => url.pathname === "/api/live" ?
+    Response.json({id:"one", status:"queued", position:1}, {status:202}) :
+    Response.json({error:"Expired"}, {status:401});
+  const battle = liveBattle(assert.fail, (error, details) => errors.push([error.status, details.lost]));
+  await battle.start({});
+  await [...timers.values()][0]();
+  assert.deepEqual(errors, [[401, true]]);
+  assert.equal(timers.size, 0);
+});
+
 test("the first live click is serialized after an in-flight scouting observation", async t => {
   const timers = installTimers(t);
   const report = [];

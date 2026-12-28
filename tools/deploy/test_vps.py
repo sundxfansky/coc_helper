@@ -119,7 +119,12 @@ esac
     def test_health_requires_the_docker_viewer(self):
         info = dict(build=190032019, version="19.32.18", engine="libg", live=True, workers=2)
         for changes, success in [({}, False), ({"runtime": "docker", "live": False}, False),
-                                 ({"runtime": "docker"}, True)]:
+                                 ({"runtime": "docker"}, True),
+                                 ({"runtime": "docker", "liveSlots": 2, "workers": 3}, True),
+                                 ({"runtime": "docker", "liveSlots": 8, "workers": 9}, True),
+                                 ({"runtime": "docker", "liveSlots": 2, "workers": 2}, False),
+                                 ({"runtime": "docker", "liveSlots": 0, "workers": 1}, False),
+                                 ({"runtime": "docker", "liveSlots": "2", "workers": 3}, False)]:
             data = BytesIO(json.dumps({**info, **changes}).encode())
             with patch.object(vps_runtime, "urlopen", return_value=data):
                 if success:
