@@ -11,7 +11,8 @@ from replay_view import ReplayView, checked_actor_visuals, checked_exits, score_
 
 class RecordedReplayTests(unittest.TestCase):
     def setUp(self):
-        self.document = json.loads((ROOT / f"examples/reference-{BUILD}/attack.json").read_bytes())
+        # A fixed raw document for adapter tests, not a reference score for 19.32.18.
+        self.document = json.loads((ROOT / "examples/reference-19.32.4/attack.json").read_bytes())
 
     def test_home_score_ignores_walls_and_counts_each_destroyed_building_once(self):
         placed = {0: (10, 1000001, 0), 1: (11, 1000010, 0), 2: (12, 1000008, 0), 3: (13, 1000009, 0)}

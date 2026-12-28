@@ -2,11 +2,12 @@ import {api, language, locale, t} from "./i18n.js";
 import {installLandscapes, selectLandscape} from "./landscapes.js";
 
 const key = "playground.appearance.v1";
+const smallScreen = matchMedia("(max-width: 900px)");
 const root = document.documentElement;
 const nativeHome = root.dataset.nativeBuild === "190032019";
 const deploymentPage = nativeHome && Boolean(document.getElementById("viewport"));
 const defaults = {theme:"dark", background:"auto", dim:20, grid:!nativeHome, motion:false,
-  numbers:false, troopBar:nativeHome, troopSize:100};
+  numbers:false, troopBar:nativeHome || smallScreen.matches, troopSize:100};
 const dialog = document.getElementById("app-settings");
 const form = document.getElementById("settings-form");
 const fields = form.elements;
@@ -137,6 +138,21 @@ function fill(values, lang) {
 }
 
 let saved = readSettings();
+// Only follow the viewport until the player chooses a layout.
+let explicitBar = false;
+try { explicitBar = typeof JSON.parse(localStorage.getItem(key))?.troopBar === "boolean"; } catch {}
+smallScreen.addEventListener("change", () => {
+  defaults.troopBar = nativeHome || smallScreen.matches;
+  if (explicitBar) return;
+  saved.troopBar = defaults.troopBar;
+  if (!dialog.open) appearance(saved);
+});
+export function toggleTroopBar() {
+  explicitBar = true;
+  saved.troopBar = !saved.troopBar;
+  try { localStorage.setItem(key, JSON.stringify(saved)); } catch {}
+  appearance(saved);
+}
 appearance(saved);
 setGrid(saved.grid);
 
@@ -184,6 +200,7 @@ form.addEventListener("submit", event => {
     return;
   }
   if (next.grid !== saved.grid) setGrid(next.grid);
+  explicitBar = true;
   saved = next;
   if (switching) {
     const url = new URL(location.href);

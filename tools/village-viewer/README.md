@@ -1,6 +1,6 @@
 # Clash Playground
 
-[EN](README.md) · [FR](README.fr.md) · [简体中文](../../docs/README.zh-CN.md)
+[EN](README.md) · [FR](README.fr.md) · [简体中文](README.zh-CN.md)
 
 Inspect layouts, design villages and test attacks in your browser. The full application supports Home Village, Builder Base and Clan Capital.
 
@@ -82,7 +82,9 @@ The launcher can also reuse an existing Bionic installation or the previous `roo
 
 Click the layout name to browse 15 Home Villages, 15 Builder Bases (BH3–10) and 30 Clan Capital layouts. The first nine Capital cards show one layout per district. Filter by district and level to browse five Capital Peaks (levels 6–10) and 25 layouts across the other eight districts. Use the stage controls to switch between the two boards of a Builder Base. **My villages** only lists your own saves.
 
-The updated 19.32.4 bridge runs all three modes with `libg.so`. Follow the [engine quickstart](../clash-replay/README.md#first-combat) to upgrade an existing installation. Starting `python3 tools/village-viewer/serve.py` with a prepared database and no worker provides a simplified browser preview of the two experimental modes.
+The updated 19.32.4 bridge runs all three modes with `libg.so`. Follow the [engine quickstart](../clash-replay/README.md#first-combat) to upgrade an existing installation.
+
+For editing without a worker, follow the [editor setup](../../README.md#editors-and-battles) to install `jsonschema` and start `serve.py` with the prepared database. The two experimental modes then use a simplified preview in the browser.
 
 The share-link resolver cannot yet recover the full state of a district or a Builder Base. The [45 layouts](web/public-plans.json) were reconstructed from public images and include their source URLs. Check terrain, levels, traps, walls, orientations and previous damage before comparing a simulation with a real attack.
 
@@ -150,6 +152,12 @@ The steps below cover the Home Village with the native worker running.
    Progression uses the caps at the previous and selected Town Halls.
    The siege levels follow the Workshop's requirements.
 
+**What a layout does not say.** A layout drawn before the Hero Hall gets one, with a banner for each of its
+hero altars; from Town Hall 17, one without a Crafting Station gets a station. They take the free place
+nearest the center. An empty station holds a seasonal defense drawn at random, which you can change.
+Without them the village would be easier than the real one. A complete Town Hall 18 or 19 has no
+Supercharge until you ask for it. The Grand Warden flies when more than half of the army flies.
+
 In **Planned**, add an attack order by selecting a card, second and tile.
 After deploying a hero or siege machine, add its ability or release command.
 Choose independent display layers for buildings, actors, orders, projectiles,
@@ -167,6 +175,21 @@ after a Recall spell to redeploy the original group.
 Download a completed attack as JSON and open it again with **Open replay
 file**. The replay uses the recorded village, army and action ticks.
 The application is available in English, French and Simplified Chinese.
+
+### Replay Studio
+
+Open **Replay Studio** in the **Attack** panel or below the score after a
+Home Village battle. Start with one attack. Use the timeline to scrub through
+the replay or select an event under **Analysis** to jump to it. Select an
+order to change its time or position, then undo or redo edits on that track.
+
+Select **+ Compare** on the left to load a second recording or duplicate
+the first one. Both attacks follow the same clock. Export an edited attack
+as JSON or save a clip as GIF or WebM. The original file stays intact.
+
+The Studio requires a running worker with actor visuals. Links only work
+on the same local server. They expire after 24 hours at most and disappear
+when the server stops.
 
 ## API
 
@@ -189,6 +212,7 @@ the language of messages and catalog labels.
 | `POST /api/live` | Open an interactive battle. |
 | `POST /api/live/{id}/step` | Read state, apply an action, change speed or control the battle. |
 | `GET /api/live/{id}/recording` | Download a completed native document. |
+| `POST /api/studio` | Read, edit or compare temporary replay revisions and export a recording. |
 | `POST /api/replay` | Import and replay a native document or a `clash-playground-replay` envelope. |
 
 Pass the same scene selection and `layoutRevision` when starting an attack
