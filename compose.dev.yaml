@@ -1,0 +1,10 @@
+# Layer on compose.hub.yaml in a source checkout. Edits never enter the resource volume.
+services:
+  viewer:
+    volumes:
+      - type: bind
+        source: ./tools
+        target: /app/tools
+        read_only: true
+        bind:
+          create_host_path: false

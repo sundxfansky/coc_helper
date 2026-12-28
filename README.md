@@ -2,7 +2,7 @@
 
 **English** · [简体中文](docs/README.zh-CN.md) · [Français](docs/README.fr.md)
 
-COCHelper is a macOS workspace for editing village layouts and testing attacks offline. This branch targets the **international 19.32.18 Home Village**. The upstream documentation below describes a separate 19.32.4 reference build.
+COCHelper lets you edit village layouts and test attacks offline on a Mac or your own Linux VPS. This branch targets the **international 19.32.18 Home Village**. The upstream documentation below describes a separate 19.32.4 reference build.
 
 | Mode | Start from the repository root | What you need |
 | --- | --- | --- |
@@ -12,7 +12,53 @@ COCHelper is a macOS workspace for editing village layouts and testing attacks o
 
 Choose **Settings → Language → 简体中文 → Apply** to switch the viewer and both editors to Simplified Chinese. The browser remembers the selection. A `?lang=en`, `?lang=fr` or `?lang=zh-CN` URL overrides it for that page. Changing the language reloads the page; finish an active battle first.
 
-The launchers reuse a running server only if its game build matches and it can render Simplified Chinese. If the port is in use, wait for startup to finish. For an outdated COCHelper server, save your work, press **Ctrl+C** in its original terminal and launch again. Refreshing a tab does not update the server.
+The launchers reuse a running server only if its game build matches and it supports both Simplified Chinese and layout links. If the port is in use, wait for startup to finish. For an outdated COCHelper server, save your work, press **Ctrl+C** in its original terminal and launch again. Refreshing a tab does not update the server.
+
+## Use the two Docker images locally
+
+With pull access to the private Docker Hub repository, download [compose.hub.yaml](compose.hub.yaml) and run the following commands in its directory. Replace `yourname/cochelper` with the repository you use. Docker must support `linux/amd64`.
+
+```sh
+docker login -u yourname
+export COCHELPER_REPOSITORY=yourname/cochelper
+docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
+```
+
+Open [the viewer](http://127.0.0.1:8795/?lang=en). If port 8795 is occupied, set `COCHELPER_PORT=18795` before starting and open that port instead. The `runtime-19.32.18-40f9ae7c7bb4` image verifies and initializes the resource volume, then exits. The `app-19.32.18` image runs the viewer with read-only resources and a separate army volume.
+
+From a source checkout, use `docker compose -f compose.hub.yaml -f compose.dev.yaml up -d --wait --wait-timeout 300` to mount local tools. Refresh the page for web changes and restart the viewer for Python changes. To reuse the resources with the Mac installer, pull the runtime image and run `python3 tools/deploy/images.py export-runtime "$COCHELPER_REPOSITORY"`. The command verifies the ZIP and preserves existing files.
+
+The [publishing guide](docs/docker-hub.md) covers private releases and VPS migration. With the repository and token configured, pushes to `master` test and publish the application. The runtime is published separately from a trusted machine. An existing VPS can opt into ten-minute checks and local rollback without changing its gateway.
+
+## Private VPS deployment with Docker
+
+The VPS runs the native 8795 viewer with both editors, planned and live attacks and replays. Use a trusted Linux x86-64 VPS with Docker Engine (28+ recommended), Compose with `up --wait`, an SSH account with Docker access and port 8795 free. Allow roughly 2 CPUs, 2 GiB of available memory and 4 GiB of free disk space.
+
+1. Keep the private `COCHelper-VPS-19.32.18-amd64.tar` next to [部署到VPS.command](部署到VPS.command) on the Mac. Run `./部署到VPS.command user@vps 22` or double-click it. An SSH alias also works. The port is optional. The first upload is about 861 MiB. Reconnecting with the same package skips the transfer. If you already have a tunnel, use `./部署到VPS.command --no-tunnel user@vps 22` to deploy and check the service without opening a second one.
+2. Keep the terminal open and visit [the viewer](http://127.0.0.1:18795/?lang=en). Ctrl+C closes the tunnel and leaves the VPS running. Reconnect directly with `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18795:127.0.0.1:8795 user@vps`. The viewer has no login. Keep [port publishing](https://docs.docker.com/engine/network/port-publishing/) on loopback and use [SSH forwarding](https://man.openbsd.org/ssh.1#L).
+3. On the VPS, run `docker compose ps -a`, `docker compose logs --tail 50` or `docker compose stop` in `~/COCHelper-VPS-19.32.18-amd64`. Expect `prepare` to exit successfully and `viewer` and `gateway` to stay healthy. Armies persist in `cochelper_armies`. Avoid `down -v` to keep the volumes. Layouts and caches are browser- and port-specific. Export your own layouts and replays separately.
+
+To build the package, export the private runtime ZIP from the Mac panel below and leave it in the repository root. Run `python3 -B tools/deploy/pack_vps.py` on a Docker Compose machine capable of building linux/amd64 images. The first build downloads the base images and Python dependencies. Alternatively, with the source and ZIP on the VPS, run `docker compose build` followed by `docker compose up -d --wait`. For manual offline installation, unpack just the outer tar on the VPS and run `./start.sh` inside its folder. Keep the archive private and out of Git and registries.
+
+## Look up a layout link
+
+On 8795 or 8796, expand **Layout link**, paste an official `OpenLayout` URL, app link or ID and select **Look up**. Try `TH19:HV:AAAAVwAAAAH9ssxtQwLJs4UGBw1hyx6N`. **Export JSON** in this panel saves the source snapshot, not the generated levels. The link is an identifier, not a map. No login or game server is used.
+
+The browser defaults to **Local library**. **GitHub samples · NathanNT** fetches only published examples by file key; it is not a general resolver. **Custom HTTPS service** requires a trusted service you have permission to use. Click **Fetch online** to send `GET <endpoint>?id=<URL-encoded layout ID>` without credentials or redirects. Use an endpoint without query parameters. It must allow CORS for the viewer origin, return a matching snapshot or coordinate JSON directly (2 MB, 12 s), or respond with 404. The local API still works offline. Successful downloads can be reopened locally; manually imported snapshots take priority over downloaded copies.
+
+For a missing ID, **Add matching JSON** accepts a saved resolver record, a JCL with `source_resolution`, or a coordinate file (up to 2 MB). Successful imports are cached per browser and port. To share a snapshot across ports, put the exported file under `extracts/derived/layout-resolution-catalog/layouts/` without renaming it. The local `POST /api/layout-link` API accepts `{"link":"…"}` and an optional `snapshot` object. It returns a `document` on success or HTTP 404 with `status: unresolved` when coordinates are missing.
+
+Coordinate format: `{"layoutId":"TH…","objects":[{"global_id":1000001,"x":20,"y":20}]}`. Use the exact ID and the top-left tile of each object on the 50×50 board (buildable tiles 3–46), including exactly one Town Hall. A matching ID does not prove the file came from the game.
+
+**Screenshot drafts (beta, 8795 only).** If a valid link has no snapshot, use **Open in game** or open it on your phone. Capture a clear isometric edit view of the entire buildable area. Choose **Import screenshot · Beta** on the home page. Click the top, right and bottom corners of the 44×44 buildable diamond, excluding the outer rim. Check the grid and Town Hall level, then **Scan**. Lower thresholds allow more false matches. If needed, place the Town Hall by clicking the center of its footprint. Correct the draft in the editor or export editor JSON.
+
+Matching uses local APK artwork. The screenshot stays in the browser and no game session is read. Occlusion, hidden traps, similar levels and animations can cause errors. Drafts are not saved to the link cache and are not official coordinates. `node tools/village-viewer/check-photo-layout.cjs` tests a viewer-rendered screenshot, not accuracy on game screenshots.
+
+## Deploy on Apple Silicon
+
+* On the configured Mac, open `一键部署.command` and choose **Transfer to another Mac → Export ZIP**. Keep `COCHelper-Runtime-19.32.18.zip` private. It excludes saved layouts, armies and replays. Export these separately.
+* On the new Mac, get the matching checkout, Homebrew and Python 3.9+ (Apple Command Line Tools Python works). Put your trusted ZIP **unopened** next to `一键部署.command`, open the launcher and choose **Deploy on this Mac → Deploy now**. First setup may use the network to install Python 3.12, Docker CLI, Colima and Lima via Homebrew, install jsonschema via pip and initialize the VM. Existing runtime directories are never overwritten; use a fresh checkout if incomplete.
+* Select **Open viewer** and keep Terminal open. Ctrl+C stops the panel and only the viewer it started. Logs are downloadable and saved under `.tools/deploy/logs/`. The ZIP carries a hash-pinned x86-64 bridge for 8795 without an NDK. Rebuilding and full Docker verification still require NDK 28.2.13676358.
 
 ## Update the international APK with Codex
 

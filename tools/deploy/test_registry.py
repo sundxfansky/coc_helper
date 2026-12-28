@@ -1,0 +1,250 @@
+"""Hermetic publisher and transactional updater checks. No live account required."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import call, patch
+
+import hub_vps as deploy
+import images
+
+
+REPO = "developer/cochelper"
+DIGEST = REPO + "@sha256:" + "a" * 64
+SHA = "c" * 40
+TARGET = {"image": DIGEST, "revision": SHA, "overlay": "new\n"}
+
+
+def metadata(role="app"):
+    labels = {"io.cochelper.component": role, "io.cochelper.build": "190032019",
+              "org.opencontainers.image.revision": SHA, "io.cochelper.archive": deploy.ARCHIVE}
+    return {"Os": "linux", "Architecture": "amd64", "Config": {"Labels": labels},
+            "RepoDigests": [DIGEST]}
+
+
+@contextmanager
+def installation():
+    cwd = Path.cwd()
+    with TemporaryDirectory() as temp:
+        os.chdir(temp)
+        try:
+            yield
+        finally:
+            os.chdir(cwd)
+
+
+class Registry(unittest.TestCase):
+    def test_only_curated_files_enter_private_build(self):
+        with TemporaryDirectory() as temp:
+            stage = Path(temp) / "context"
+            stage.mkdir()
+            archive = Path(temp) / "package.zip"
+            archive.write_bytes(b"example")
+            (Path(temp) / ".env").write_text("credential")
+            with self.assertRaises(ValueError):
+                images.runtime_context(archive, stage)
+            self.assertFalse(list(stage.iterdir()))
+            with patch.object(images, "PUBLISHED_ARCHIVE", images.bundle.digest(archive)):
+                images.runtime_context(archive, stage)
+            self.assertEqual({p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()},
+                             {"input.zip", "Dockerfile", "tools/deploy/bundle.py", "tools/deploy/vps_runtime.py",
+                              "tools/clash-replay/portable_runtime.py"})
+            self.assertEqual((stage / "input.zip").stat().st_mode & 0o777, 0o400)
+            self.assertTrue((images.ROOT / ".dockerignore").read_text().splitlines()[1] == "**")
+
+    def test_data_and_app_are_distinct_and_consistent(self):
+        self.assertEqual(images.tags_for(metadata(), "app"), ["app-" + SHA, deploy.APP])
+        self.assertEqual(images.tags_for(metadata("runtime"), "runtime"), [deploy.RESOURCES])
+        self.assertEqual(images.PUBLISHED_ARCHIVE, deploy.ARCHIVE)
+        self.assertIn(deploy.ARCHIVE, (images.ROOT / "tools/deploy/Dockerfile.runtime").read_text())
+        for tag in (deploy.APP, deploy.RESOURCES):
+            self.assertIn(tag, (images.ROOT / "compose.hub.yaml").read_text())
+        with self.assertRaises(ValueError):
+            images.tags_for(metadata(), "runtime")
+        for key in ("io.cochelper.build", "io.cochelper.component", "org.opencontainers.image.revision"):
+            candidate = metadata()
+            candidate["Config"]["Labels"][key] = "wrong"
+            with self.assertRaises(ValueError):
+                images.tags_for(candidate, "app")
+            with self.assertRaises(ValueError):
+                deploy.image_identity(candidate, REPO, "app")
+        candidate = metadata("runtime")
+        candidate["Config"]["Labels"]["io.cochelper.archive"] = "unknown"
+        with self.assertRaises(ValueError):
+            deploy.image_identity(candidate, REPO, "runtime")
+
+    def test_reject_public_or_unknown_repositories_before_login(self):
+        expected = {"namespace": "developer", "name": "cochelper", "is_private": True}
+        for response in ({}, {**expected, "is_private": False}, {**expected, "is_private": "true"},
+                         {**expected, "namespace": "stranger"}, {**expected, "name": "different"}):
+            with patch.object(images, "hub_request", side_effect=[{"access_token": "jwt"}, response]), \
+                    patch.dict(os.environ, DOCKERHUB_TOKEN="test-only"), \
+                    patch.object(images.subprocess, "check_output", return_value=json.dumps([metadata()])), \
+                    patch.object(images.subprocess, "run") as run, self.assertRaises(ValueError):
+                images.publish(REPO, "app", "developer")
+            run.assert_not_called()
+        with patch.object(images, "hub_request", side_effect=[{"access_token": "jwt"}, expected]):
+            images.require_private(REPO, "developer", "test-only")
+
+    def test_pins_digest_only_from_expected_repository(self):
+        self.assertEqual(deploy.image_identity(metadata(), REPO, "app")["image"], DIGEST)
+        for invalid in ("", "https://other/repo", "repo", "user/example:tag", "host/repo\nother", "-a/b"):
+            with self.assertRaises(ValueError):
+                images.repo_name(invalid)
+            with self.assertRaises(ValueError):
+                deploy.check_repo(invalid)
+        with self.assertRaises(ValueError):
+            deploy.image_identity(metadata(), "other/repo", "app")
+
+    def test_private_publisher_checks_image_by_id_and_drops_credentials(self):
+        image = dict(metadata(), Id="sha256:" + "b" * 64)
+        secret = "only-in-test"
+        calls = []
+        config_paths = []
+
+        def docker(args, env=None, check=False):
+            self.assertTrue(check)
+            self.assertNotIn("DOCKERHUB_TOKEN", os.environ)
+            self.assertNotIn(secret, str(args))
+            if env is not None:
+                self.assertNotIn("DOCKERHUB_TOKEN", env)
+                config = Path(env["DOCKER_CONFIG"]) / "config.json"
+                self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+                self.assertIn("https://index.docker.io/v1/", json.loads(config.read_text())["auths"])
+                config_paths.append(config)
+            calls.append(args)
+
+        with patch.dict(os.environ, DOCKERHUB_TOKEN=secret, DOCKER_HOST="unix:///fake.sock"), \
+                patch.object(images, "require_private") as private, \
+                patch.object(images.subprocess, "check_output", return_value=json.dumps([image])), \
+                patch.object(images.subprocess, "run", side_effect=docker):
+            images.publish(REPO, "app", "developer")
+            private.assert_called_once_with(REPO, "developer", secret)
+        self.assertIn(image["Id"], calls[0])
+        self.assertEqual([args[2] for args in calls if args[1] == "push"],
+                         [REPO + ":app-" + SHA, REPO + ":" + deploy.APP])
+        self.assertTrue(config_paths)
+        self.assertFalse(any(p.exists() for p in config_paths))
+
+    def test_bad_runtime_archive_cannot_be_published_with_good_labels(self):
+        image = dict(metadata("runtime"), Id="sha256:" + "c" * 64)
+        with patch.dict(os.environ, DOCKERHUB_TOKEN="test"), patch.object(images, "require_private"), \
+                patch.object(images.subprocess, "check_output",
+                             side_effect=[json.dumps([image]), "incorrect  /input.zip\n"]) as commands, \
+                patch.object(images.subprocess, "run") as run, self.assertRaisesRegex(ValueError, "archive inside"):
+            images.publish(REPO, "runtime", "developer")
+        self.assertIn(image["Id"], commands.call_args.args[0])
+        run.assert_not_called()
+
+    def test_one_release_pushes_only_three_expected_tags_and_checks_both_components(self):
+        runtime = dict(metadata("runtime"), Id="runtime-id")
+        app = dict(metadata(), Id="app-id")
+        with patch.dict(os.environ, DOCKERHUB_TOKEN="test", DOCKER_HOST="unix:///fake.sock"), \
+                patch.object(images, "require_private") as private, \
+                patch.object(images.subprocess, "check_output", side_effect=[json.dumps([runtime]), json.dumps([app])]) as inspect, \
+                patch.object(images, "check_content") as verify, patch.object(images.subprocess, "run") as run:
+            images.publish(REPO, "release", "developer", source="local/cochelper")
+        private.assert_called_once()
+        self.assertEqual([c.args[0][-1] for c in inspect.call_args_list],
+                         ["local/cochelper:" + deploy.RESOURCES, "local/cochelper:" + deploy.APP])
+        self.assertEqual(verify.call_args_list, [call("runtime-id", "runtime"), call("app-id", "app")])
+        self.assertEqual([c.args[0][-1] for c in run.call_args_list if c.args[0][1] == "push"],
+                         [REPO + ":" + deploy.RESOURCES, REPO + ":app-" + SHA, REPO + ":" + deploy.APP])
+
+    def test_runtime_export_checks_and_never_overwrites(self):
+        def copy(args, **_):
+            if args[1] == "cp":
+                Path(args[-1]).write_bytes(b"test contents")
+
+        image = dict(metadata("runtime"), Id="runtime-id")
+        with installation(), patch.object(images.subprocess, "run", side_effect=copy) as run, \
+                patch.object(images.subprocess, "check_output", side_effect=[json.dumps([image]), "id"]), \
+                self.assertRaisesRegex(ValueError, "integrity check"):
+            images.export_runtime(REPO, Path("private.zip"))
+        self.assertEqual(run.call_args.args[0], ["docker", "rm", "-v", "id"])
+        with installation(), patch.object(images.subprocess, "check_output") as inspect:
+            dest = Path("private.zip")
+            dest.write_bytes(b"do not touch")
+            with self.assertRaisesRegex(ValueError, "overwrite"):
+                images.export_runtime(REPO, dest)
+            self.assertEqual(dest.read_bytes(), b"do not touch")
+            inspect.assert_not_called()
+
+    def test_accept_only_known_overlays(self):
+        with installation():
+            self.assertIsNone(deploy.first_state(REPO)["current"]["overlay"])
+            deploy.OVERLAY.write_text("user custom")
+            with self.assertRaisesRegex(ValueError, "Unknown"):
+                deploy.first_state(REPO)
+            with patch.object(deploy, "UI_PATCH", deploy.checksum("user custom")):
+                self.assertEqual(deploy.first_state(REPO)["current"]["overlay"], "user custom")
+
+    def test_switch_failure_restores_old_overlay_and_blocks_digest(self):
+        with installation(), patch.object(deploy, "compose"), patch("builtins.print"):
+            state = deploy.first_state(REPO)
+            with patch.object(deploy, "confirm", side_effect=[RuntimeError("unhealthy"), None]), \
+                    self.assertRaisesRegex(RuntimeError, "unhealthy"):
+                deploy.activate(state, TARGET)
+            self.assertFalse(deploy.OVERLAY.exists())
+            current = json.loads(deploy.STATE.read_text())
+            self.assertNotIn("pending", current)
+            self.assertEqual(current["blocked"], DIGEST)
+
+    def test_interruption_never_overwrites_an_unknown_change(self):
+        with installation(), patch.object(deploy, "compose"), patch.object(deploy, "confirm"), patch("builtins.print"):
+            state = deploy.first_state(REPO)
+            state["pending"] = TARGET
+            deploy.OVERLAY.write_text("manually changed")
+            with self.assertRaises(ValueError):
+                deploy.recover(state)
+            self.assertEqual(deploy.OVERLAY.read_text(), "manually changed")
+            deploy.OVERLAY.write_text(TARGET["overlay"])
+            deploy.recover(state)
+            self.assertFalse(deploy.OVERLAY.exists())
+
+    def test_manual_rollback_and_duplicate_pull(self):
+        with installation(), patch.object(deploy, "check_project"), patch.object(deploy, "compose"), \
+                patch.object(deploy, "confirm"), patch.object(deploy, "health", return_value={"revision": SHA}), \
+                patch.object(deploy, "pull", return_value=dict(TARGET)), patch("builtins.print"), \
+                patch.object(deploy, "keep_local"):
+            state = deploy.first_state(REPO)
+            deploy.activate(state, TARGET)
+            with patch.object(deploy, "switch") as switch:
+                deploy.transaction("update")
+                switch.assert_not_called()
+            deploy.transaction("rollback")
+            self.assertFalse(deploy.OVERLAY.exists())
+            with patch.object(deploy, "switch") as switch:
+                deploy.transaction("update")
+                switch.assert_not_called()
+
+    def test_containerd_previous_digest_survives_channel_replacement(self):
+        tag = REPO + ":cochelper-keep-" + "a" * 64
+        with installation(), patch.object(deploy, "check_project"), patch.object(deploy, "health", return_value={}), \
+                patch.object(deploy, "run") as run, patch.object(deploy, "pull", side_effect=OSError("offline")):
+            deploy.save({"repository": REPO, "current": dict(TARGET, overlay=None)})
+            with self.assertRaisesRegex(OSError, "offline"):
+                deploy.transaction("update")
+            self.assertEqual(run.call_args_list, [
+                call("docker", "tag", DIGEST, tag),
+                call("docker", "image", "inspect", DIGEST, "--format", "{{.Id}}")])
+            self.assertNotIn("pending", json.loads(deploy.STATE.read_text()))
+            run.reset_mock()
+            run.return_value = json.dumps([DIGEST])
+            deploy.retire(TARGET, {"current": TARGET, "previous": {}})
+            run.assert_not_called()
+            deploy.retire(TARGET, {"current": {}, "previous": {}})
+            run.assert_called_with("docker", "image", "rm", tag)
+
+    def test_live_battle_before_or_during_pull_defers_activation(self):
+        for responses in ([{"liveBusy": True}], [{"liveBusy": False}, {"liveBusy": True}]):
+            with installation(), patch.object(deploy, "check_project"), patch("builtins.print"), \
+                    patch.object(deploy, "health", side_effect=responses), \
+                    patch.object(deploy, "pull", return_value=dict(TARGET)) as pull, \
+                    patch.object(deploy, "activate") as change:
+                deploy.save({**deploy.first_state(REPO), "resources": "pinned"})
+                deploy.transaction("update")
+                self.assertEqual(pull.call_count, len(responses) - 1)
+                change.assert_not_called()

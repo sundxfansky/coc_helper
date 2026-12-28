@@ -1,0 +1,42 @@
+# Developers only need this file, Docker Compose and pull access to the private repository.
+name: cochelper-local
+
+x-common: &common
+  platform: linux/amd64
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: {max-size: "5m", max-file: "3"}
+
+services:
+  prepare:
+    <<: *common
+    image: ${COCHELPER_REPOSITORY:?Set COCHELPER_REPOSITORY to namespace/repository}:runtime-19.32.18-40f9ae7c7bb4
+    network_mode: none
+    volumes:
+      - runtime:/data/local/tmp
+  viewer:
+    <<: *common
+    image: ${COCHELPER_REPOSITORY:?Set COCHELPER_REPOSITORY to namespace/repository}:${COCHELPER_APP_TAG:-app-19.32.18}
+    init: true
+    restart: unless-stopped
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    volumes:
+      - runtime:/data/local/tmp:ro
+      - armies:/app/extracts/derived/village-viewer/compositions-190032019
+    ports:
+      - "127.0.0.1:${COCHELPER_PORT:-8795}:8795"
+    healthcheck:
+      test: ["CMD", "python", "tools/deploy/vps_runtime.py", "health"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      retries: 4
+
+volumes:
+  runtime: {}
+  armies: {}

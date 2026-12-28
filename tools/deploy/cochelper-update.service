@@ -1,0 +1,19 @@
+[Unit]
+Description=COCHelper private viewer updates
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=%h/COCHelper-VPS-19.32.18-amd64/.cochelper-hub.json
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=%h/COCHelper-VPS-19.32.18-amd64
+ExecStart=/usr/bin/python3 -B hub_vps.py watch
+UMask=0077
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=60s
+
+[Install]
+WantedBy=multi-user.target

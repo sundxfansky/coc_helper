@@ -2,7 +2,7 @@
 
 [English](../README.md) · [简体中文](README.zh-CN.md) · **Français**
 
-COCHelper permet de modifier des plans de village et de tester des attaques hors ligne sur macOS. Cette branche cible le **village principal de la version internationale 19.32.18**. La documentation d’origine ci-dessous traite séparément de la version 19.32.4.
+COCHelper permet de modifier des plans de village et de tester des attaques hors ligne sur Mac ou sur ton propre VPS Linux. Cette branche cible le **village principal de la version internationale 19.32.18**. La documentation d’origine ci-dessous traite séparément de la version 19.32.4.
 
 | Mode | Commande à la racine du dépôt | Prérequis |
 | --- | --- | --- |
@@ -12,7 +12,53 @@ COCHelper permet de modifier des plans de village et de tester des attaques hors
 
 Dans **Réglages → Langue**, choisis **Français**, **English** ou **简体中文**, puis applique le changement. Le navigateur retient ce choix pour le jeu et les deux éditeurs. Le paramètre `?lang=fr`, `?lang=en` ou `?lang=zh-CN` a priorité pour la page ouverte. Termine le combat avant de changer de langue : la page sera rechargée.
 
-Les lanceurs réutilisent le serveur uniquement si la version du jeu correspond et si le serveur peut afficher le chinois simplifié. Si le port est occupé, attends la fin du démarrage. Si une ancienne version de COCHelper tourne encore, enregistre ton travail, appuie sur **Ctrl+C** dans son terminal et relance le serveur. Actualiser la page ne suffit pas.
+Les lanceurs réutilisent le serveur uniquement si la version du jeu correspond et si le serveur prend en charge le chinois simplifié et les liens de plan. Si le port est occupé, attends la fin du démarrage. Si une ancienne version de COCHelper tourne encore, enregistre ton travail, appuie sur **Ctrl+C** dans son terminal et relance le serveur. Actualiser la page ne suffit pas.
+
+## Utiliser les deux images Docker en local
+
+Avec un accès en lecture au dépôt privé Docker Hub, télécharge [compose.hub.yaml](../compose.hub.yaml) et exécute ces commandes dans son dossier. Remplace `yourname/cochelper` par le nom du dépôt. Docker doit pouvoir exécuter des images `linux/amd64`.
+
+```sh
+docker login -u yourname
+export COCHELPER_REPOSITORY=yourname/cochelper
+docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
+```
+
+Ouvre [le village](http://127.0.0.1:8795/?lang=fr). Si le port 8795 est pris, définis `COCHELPER_PORT=18795` avant le démarrage et ouvre ce port. L’image `runtime-19.32.18-40f9ae7c7bb4` vérifie et initialise le volume de ressources, puis s’arrête. L’image `app-19.32.18` lit les ressources en lecture seule et conserve les armées dans un volume distinct.
+
+Pour développer depuis les sources, utilise `docker compose -f compose.hub.yaml -f compose.dev.yaml up -d --wait --wait-timeout 300`. Actualise la page après une modification du site et redémarre le service `viewer` pour le code Python. Pour réutiliser les ressources avec l’installeur Mac, télécharge l’image de ressources puis exécute `python3 tools/deploy/images.py export-runtime "$COCHELPER_REPOSITORY"`. La commande vérifie le ZIP et conserve les fichiers existants.
+
+Consulte le [guide de publication](docker-hub.md) pour configurer le dépôt privé et le jeton. Chaque envoi sur `master` teste et publie le programme. Les ressources sont publiées séparément depuis une machine de confiance. Le VPS peut rechercher les mises à jour toutes les dix minutes et restaurer la version précédente en local, sans modifier la passerelle.
+
+## Déploiement privé sur un VPS avec Docker
+
+Le VPS héberge le moteur natif sur le port 8795 avec les deux éditeurs, les attaques planifiées et en direct et les replays. Utilise un VPS Linux x86-64 de confiance, Docker Engine (version 28 ou ultérieure recommandée) et Compose avec `up --wait`. Le compte SSH doit pouvoir lancer Docker et le port 8795 doit être libre. Prévois environ deux cœurs, 2 Gio de mémoire disponible et 4 Gio d’espace disque libre.
+
+1. Sur le Mac, place l’archive privée `COCHelper-VPS-19.32.18-amd64.tar` à côté de [部署到VPS.command](../部署到VPS.command). Double-clique sur le lanceur ou exécute `./部署到VPS.command utilisateur@vps 22`. Tu peux aussi utiliser un alias SSH et omettre le port. Le premier transfert fait environ 861 Mio. Une nouvelle connexion avec le même fichier évite un second transfert. Si un tunnel est déjà ouvert, lance `./部署到VPS.command --no-tunnel utilisateur@vps 22` pour déployer et vérifier le service sans ouvrir un second tunnel.
+2. Garde le terminal ouvert et ouvre [le visualiseur](http://127.0.0.1:18795/?lang=fr). Ctrl+C ferme le tunnel et laisse le service actif. Pour te reconnecter, lance `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18795:127.0.0.1:8795 utilisateur@vps`. Le visualiseur ne demande pas de mot de passe. Limite [le port publié](https://docs.docker.com/engine/network/port-publishing/) à l’adresse de bouclage et utilise [le tunnel SSH](https://man.openbsd.org/ssh.1#L).
+3. Dans `~/COCHelper-VPS-19.32.18-amd64` sur le VPS, utilise `docker compose ps -a`, `docker compose logs --tail 50` ou `docker compose stop`. Le service `prepare` doit se terminer avec succès, puis `viewer` et `gateway` doivent indiquer `healthy`. Le volume `cochelper_armies` conserve les armées. Évite `down -v` pour garder les volumes. Les plans et le cache dépendent du navigateur et du port. Exporte séparément tes plans et replays.
+
+Pour créer l’archive, exporte le ZIP privé depuis le panneau Mac ci-dessous et garde-le à la racine du dépôt. Exécute `python3 -B tools/deploy/pack_vps.py` sur une machine avec Docker Compose capable de construire des images linux/amd64. La première construction télécharge les images de base et les dépendances Python. Si les sources et le ZIP sont déjà sur le VPS, lance `docker compose build` puis `docker compose up -d --wait`. Pour une installation manuelle hors ligne, extrais uniquement l’archive tar sur le VPS et exécute `./start.sh` dans son dossier. Garde l’archive privée, hors de Git et des registres.
+
+## Rechercher un plan
+
+Sur 8795 ou 8796, ouvre **Lien de plan**, colle un lien officiel `OpenLayout`, un lien d’application ou un identifiant et clique sur **Rechercher**. Exemple : `TH19:HV:AAAAVwAAAAH9ssxtQwLJs4UGBw1hyx6N`. **Exporter en JSON** dans ce panneau conserve le plan source, sans les niveaux générés. Le lien identifie le plan mais ne contient pas les positions. Aucun compte ni serveur de jeu n’est utilisé.
+
+La **Bibliothèque locale** est sélectionnée par défaut. **Exemples GitHub · NathanNT** ne récupère que les exemples publiés, par clé de fichier. Pour **Service HTTPS personnalisé**, indique un service de confiance que tu es autorisé à utiliser, sans paramètres dans l’adresse. **Charger** envoie `GET <service>?id=<identifiant encodé>` sans identifiants ni redirection. Le service doit autoriser l’origine du navigateur via CORS et renvoyer directement le plan ou les coordonnées en JSON (2 Mo, 12 s), ou une erreur 404. L’API locale reste hors ligne. Le cache privilégie les fichiers importés manuellement par rapport aux téléchargements.
+
+Si le plan manque, **Ajouter le JSON correspondant** accepte un plan résolu, un JCL avec `source_resolution` ou un fichier de coordonnées (2 Mo maximum). Le cache du navigateur est propre à chaque port. Pour partager le plan entre les deux ports, place le fichier exporté sans le renommer dans `extracts/derived/layout-resolution-catalog/layouts/`. L’API locale `POST /api/layout-link` accepte `{"link":"…"}` et un objet `snapshot` facultatif. Elle renvoie `document` en cas de succès ou HTTP 404 avec `status: unresolved` si les positions manquent.
+
+Format : `{"layoutId":"TH…","objects":[{"global_id":1000001,"x":20,"y":20}]}`. Utilise l’identifiant exact et la case supérieure gauche de chaque objet sur le terrain de 50×50 (cases constructibles de 3 à 46), avec un seul hôtel de ville. L’identifiant ne garantit pas l’origine du fichier.
+
+**Brouillon à partir d’une capture (bêta, port 8795 uniquement).** Si le plan manque, clique sur **Ouvrir dans le jeu** ou ouvre le lien sur ton téléphone. Prends une capture nette de toute la zone constructible en vue isométrique dans l’éditeur. Sur la page d’accueil, choisis **Importer une capture · Bêta**. Clique sur les pointes haute, droite puis basse du losange constructible de 44×44 cases, sans la bordure. Vérifie la grille et le niveau de l’hôtel de ville, puis clique sur **Analyser**. Un seuil plus bas augmente le risque d’erreur. Si nécessaire, place l’hôtel de ville en cliquant au centre de sa base. Corrige le brouillon dans l’éditeur ou exporte son JSON.
+
+La reconnaissance utilise les images locales de l’APK, sans envoyer ta capture ni lire de session de jeu. Les objets masqués, les pièges cachés, les niveaux similaires et les animations peuvent fausser le résultat. Le brouillon n’entre pas dans le cache des liens et ne fournit pas de coordonnées officielles. `node tools/village-viewer/check-photo-layout.cjs` teste une capture du visualiseur, pas la précision sur des captures du jeu.
+
+## Déploiement sur Mac Apple Silicon
+
+* Sur le Mac configuré, ouvre `一键部署.command`, puis **Transférer → Exporter le ZIP**. Garde `COCHelper-Runtime-19.32.18.zip` privé. Exporte les plans, les armées et les replays séparément.
+* Sur le nouveau Mac, prépare les mêmes sources, Homebrew et Python 3.9+ (celui des outils en ligne de commande Apple convient). Place ton ZIP de confiance **sans le décompresser** à côté de `一键部署.command`. Ouvre ce lanceur et choisis **Installer sur ce Mac → Déployer**. Le premier lancement peut utiliser Internet pour installer Python 3.12, Docker CLI, Colima et Lima via Homebrew, jsonschema via pip et initialiser la machine virtuelle. Les dossiers existants sont conservés. En cas de données incomplètes, utilise un nouveau dossier de sources.
+* Clique sur **Ouvrir le jeu** et laisse le terminal ouvert. Ctrl+C arrête le panneau et uniquement le serveur qu’il a démarré. Les journaux téléchargeables sont dans `.tools/deploy/logs/`. Le ZIP contient le pont x86-64 vérifié par empreinte pour lancer le port 8795 sans NDK. La compilation et la vérification Docker complète exigent toujours le NDK 28.2.13676358.
 
 ## Mettre à jour l’APK international avec Codex
 
