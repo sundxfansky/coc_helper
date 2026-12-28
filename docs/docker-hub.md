@@ -97,7 +97,7 @@ curl -fsS http://127.0.0.1:8795/health
 
 [发布工作流](../.github/workflows/publish-app.yml)只在 `sundxfansky/coc_helper` 的 `master` 上发布。它通过短期 `GITHUB_TOKEN` 写入 GHCR，权限为 `contents: read` 和 `packages: write`。不需要 Docker Hub 凭据。请只给受信维护者修改工作流和推送到该分支的权限。
 
-首次迁移从原公开镜像的固定摘要取出 ZIP，核对完整 SHA-256 后，在只含导入脚本和 ZIP 的隔离目录中构建资源镜像。后续发布复用 GHCR 中的资源。程序镜像使用 NDK 28.2.13676358 从源码编译桥接库并校验哈希，因此即使原始 ZIP 内是旧版桥接库，容器也会使用修复了 TH19 驻军的版本。发布前会验证 Compose 启动、原生战斗、实时下兵、回放和 TH19 驻军，先推送提交标签，最后更新 `app-19.32.18`。
+首次迁移从原公开镜像的固定摘要取出 ZIP，核对完整 SHA-256 后，在只含导入脚本和 ZIP 的隔离目录中构建资源镜像。后续发布使用匿名 Compose 拉取，并核对 [资源镜像](https://github.com/users/sundxfansky/packages/container/coc_helper/1859553861?tag=runtime-19.32.18-40f9ae7c7bb4) 的摘要 `sha256:54878c0c5db02ee1d4945031f4020dfb4d9d9e80a38ee0042da6a25069260e58`。只有程序会重新构建和上传。程序镜像使用 NDK 28.2.13676358 从源码编译桥接库并校验哈希，因此即使原始 ZIP 内是旧版桥接库，容器也会使用修复了 TH19 驻军的版本。发布前会验证 Compose 启动、原生战斗、实时下兵、回放和 TH19 驻军，先推送提交标签，最后更新 `app-19.32.18`。发布后使用独立的空认证目录拉取两个镜像，检查提交标签与程序更新标签指向同一摘要。
 
 ### 手动发布到自己的 GHCR 仓库
 

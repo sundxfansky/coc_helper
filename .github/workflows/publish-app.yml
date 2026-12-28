@@ -21,6 +21,7 @@ jobs:
       REPOSITORY: ghcr.io/sundxfansky/coc_helper
       APP: app-19.32.18
       RUNTIME: runtime-19.32.18-40f9ae7c7bb4
+      RUNTIME_DIGEST: sha256:54878c0c5db02ee1d4945031f4020dfb4d9d9e80a38ee0042da6a25069260e58
       BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -51,14 +52,14 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358'
           fi
           python -B tools/deploy/images.py build-app "$REPOSITORY" --revision "$GITHUB_SHA" --ndk "$ndk"
-      - name: Import the verified release ZIP once from the previous public registry
+      - name: Pull the public GHCR runtime and verify its release digest
         env:
-          SOURCE: dddddongyang/cochelper@sha256:8e64a4bc1c9db92454ded0db22c77224e2426c62f8280291be4c58d9741a75ff
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous
         run: |
-          docker pull --platform linux/amd64 "$SOURCE"
-          docker tag "$SOURCE" "local/import:$RUNTIME"
-          python -B tools/deploy/images.py export-runtime local/import --zip "$RUNNER_TEMP/runtime.zip"
-          python -B tools/deploy/images.py build-runtime "$REPOSITORY" --zip "$RUNNER_TEMP/runtime.zip"
+          mkdir -m 700 -p "$DOCKER_CONFIG"
+          docker compose -f compose.hub.yaml pull --policy always prepare
+          docker image inspect "$REPOSITORY:$RUNTIME" --format '{{json .RepoDigests}}' |
+            jq -e --arg pin "$REPOSITORY@$RUNTIME_DIGEST" 'index($pin) != null'
       - name: Start both images and check live mode, replay and defending archers
         run: |
           docker compose -f compose.hub.yaml up -d --pull never --wait --wait-timeout 300
@@ -81,28 +82,29 @@ jobs:
       - name: Show startup diagnostics
         if: failure()
         run: docker compose -f compose.hub.yaml logs --tail 40
-      - name: Sign in to GitHub Container Registry
+      - name: Publish the commit tag and then the application channel to GHCR
         env:
+          DOCKER_CONFIG: ${{ runner.temp }}/ghcr
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          export DOCKER_CONFIG="$RUNNER_TEMP/ghcr"
           mkdir -m 700 -p "$DOCKER_CONFIG"
-          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Publish the verified runtime, commit and application channel
+          unset GHCR_TOKEN
+          trap 'docker logout ghcr.io' EXIT
+          python -B tools/deploy/images.py push-app "$REPOSITORY" --use-docker-login
+      - name: Verify public Compose pulls and both application tags without credentials
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous
         run: |
-          python -B tools/deploy/images.py push-release "$REPOSITORY" --use-docker-login --confirm-redistribution
-      - name: Verify remote digests and tags
-        run: |
+          docker compose -f compose.hub.yaml pull --policy always
+          docker pull --quiet --platform linux/amd64 "$REPOSITORY:app-$GITHUB_SHA"
           for tag in "$RUNTIME" "app-$GITHUB_SHA" "$APP"; do
             ref="$REPOSITORY:$tag"
             digest=$(docker buildx imagetools inspect "$ref" | awk '$1 == "Digest:" {print $2; exit}')
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             echo "$ref $digest" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [[ "$tag" == "$RUNTIME" ]]; then test "$digest" = "$RUNTIME_DIGEST"; fi
             if [[ "$tag" == "app-$GITHUB_SHA" ]]; then commit_digest=$digest; fi
             if [[ "$tag" == "$APP" ]]; then test "$digest" = "$commit_digest"; fi
-            docker pull --quiet --platform linux/amd64 "$ref"
           done
-      - name: Sign out of GHCR
-        if: always() && env.DOCKER_CONFIG != ''
-        run: docker logout ghcr.io
+          test "$(docker image inspect "$REPOSITORY:$APP" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
