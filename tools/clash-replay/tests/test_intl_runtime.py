@@ -63,6 +63,45 @@ class InternationalRelease(unittest.TestCase):
                 runtime.prepare_worker()
             build.assert_not_called()
 
+    def test_packaged_worker_uses_verified_direct_linker(self):
+        guest = {"kernel": "Linux", "machine": "x86_64", "bridgeBuild": runtime.BUILD}
+        with (
+            patch.object(runtime, "verify_inputs", return_value=({"apk_version_code": "190032019"}, 130)),
+            patch.object(runtime.platform, "system", return_value="Linux"),
+            patch.object(runtime.platform, "machine", return_value="x86_64"),
+            patch.object(runtime, "verify_portable") as portable,
+            patch.object(Path, "samefile", return_value=True) as same,
+            patch.object(runtime, "docker_command") as docker,
+            patch.object(runtime, "compile_worker") as compile_worker,
+            patch.object(runtime, "digest", return_value="test"),
+            patch.object(runtime.subprocess, "check_output", return_value=json.dumps(guest)) as probe,
+        ):
+            command, info = runtime.prepare_worker(in_container=True)
+            portable.assert_called_once_with(runtime.ROOT / runtime.PORTABLE)
+            self.assertEqual(same.call_count, 3)
+            compile_worker.assert_not_called()
+            docker.assert_not_called()
+            prefix = ["env", "-i", "LD_LIBRARY_PATH=/bridge:/intl", str(runtime.DEFAULT_LINKER)]
+            probe.assert_called_once_with([*prefix, "/bridge/bridge-build"], timeout=45)
+            self.assertEqual(command, [*prefix, "/bridge/replay-worker", "/intl/libg.so", "/assets"])
+            self.assertEqual(info["guest"], guest)
+            same.return_value = False
+            with self.assertRaisesRegex(RuntimeError, "Unexpected runtime mount"):
+                runtime.prepare_worker(in_container=True)
+            probe.assert_called_once()
+
+    def test_packaged_worker_rejects_wrong_abi_without_fallback(self):
+        with (
+            patch.object(runtime, "verify_inputs", return_value=({}, 130)),
+            patch.object(runtime.platform, "machine", return_value="aarch64"),
+            patch.object(runtime, "compile_worker") as build,
+            patch.object(runtime, "docker_command") as docker,
+            self.assertRaisesRegex(RuntimeError, "Linux x86_64"),
+        ):
+            runtime.prepare_worker(in_container=True)
+        build.assert_not_called()
+        docker.assert_not_called()
+
     def test_hero_hall(self):
         path = next((runtime.ROOT / "examples/villages").glob("th19-*.json"))
         doc = verify.layout_case(self.template, path)

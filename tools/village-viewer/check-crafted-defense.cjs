@@ -1,7 +1,7 @@
 // Browser regression for the 19.32.18 active crafted-defense season.
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
-const base = 'http://127.0.0.1:8795';
+const base = 'http://127.0.0.1:' + (process.env.COCHELPER_TEST_PORT || '8795');
 const choices = new Map([
   ['Inferno Candle', '地狱蜡烛'],
   ['Headhunter Tower', '英雄猎杀台'],
@@ -39,8 +39,25 @@ async function main() {
       await picker.selectOption(id);
       await page.waitForFunction(expected => document.querySelector('#inspection-name').textContent === expected, label);
       assert.equal(await page.locator('#inspection-name').innerText(), label);
-      assert.match(await page.locator('#inspection-details').innerText(), /外观阶段\s*4/);
-      console.log(`${id} → ${label}`);
+      const stageUrls = [];
+      for (const [stage, levels] of [[1, [1, 1, 1]], [2, [4, 4, 4]], [3, [7, 7, 7]], [4, [10, 10, 10]]]) {
+        for (let slot = 0; slot < levels.length; slot++) {
+          await page.locator(`#defense-crafting-module-414-${slot}`).selectOption(String(levels[slot]));
+        }
+        await page.waitForFunction(expected => document.querySelector('#inspection-details').innerText.replace(/\s/g, '').includes(`外观阶段${expected}`), stage);
+        const art = page.locator('#inspection-art');
+        await page.waitForFunction(() => {
+          const image = document.querySelector('#inspection-art');
+          return image && !image.hidden && image.complete && image.naturalWidth > 0;
+        });
+        const src = await art.getAttribute('src');
+        assert.ok(src, `${id} stage ${stage} has no rendered sprite`);
+        const response = await page.request.get(new URL(src, base).href);
+        assert.equal(response.status(), 200, `${id} stage ${stage} sprite is not served`);
+        stageUrls.push(src);
+      }
+      assert.equal(new Set(stageUrls).size, 4, `${id} stages do not use four distinct sprites`);
+      console.log(`${id} → ${label}: four stage sprites loaded`);
     }
   } finally {
     await browser.close();

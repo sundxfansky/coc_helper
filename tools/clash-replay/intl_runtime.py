@@ -1,11 +1,12 @@
 """Local Docker runner for the pinned international 19.32.18 Android release."""
 
-import hashlib
 import json
+import platform
 import subprocess
 from pathlib import Path
 
 from clash_sim import build_worker
+from portable_runtime import PORTABLE, digest, verify_portable
 from linux_runtime import DEFAULT_LINKER, docker_amd64_image, docker_amd64_options
 
 SOURCE = Path(__file__).resolve().parent
@@ -16,11 +17,6 @@ BRIDGE = ROOT / "macos/builds/nathannt"
 BUILD = 190032019
 NATIVE = BRIDGE / str(BUILD)
 NDK = Path.home() / "Library/Android/sdk/ndk/28.2.13676358"
-
-
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def verify_inputs():
@@ -76,8 +72,7 @@ def docker_command(bridge):
     return command, image
 
 
-def prepare_worker(ndk=NDK):
-    source, count = verify_inputs()
+def compile_worker(ndk):
     build_worker(NATIVE, ndk=ndk, client_build=BUILD)
     # Build the identity probe with the same NDK, without relying on old binaries.
     clang = Path(ndk) / "toolchains/llvm/prebuilt/darwin-x86_64/bin/clang"
@@ -95,7 +90,34 @@ def prepare_worker(ndk=NDK):
         check=True,
         timeout=60,
     )
-    command, image = docker_command(NATIVE)
+
+
+def prepare_worker(ndk=NDK, *, allow_portable=False, in_container=False):
+    source, count = verify_inputs()
+    directory = NATIVE
+    if in_container:
+        if platform.system() != "Linux" or platform.machine() != "x86_64":
+            raise RuntimeError("The packaged viewer requires Linux x86_64")
+        directory = ROOT / PORTABLE
+        verify_portable(directory)
+        # The read-only runtime volume supplies the exact paths used by docker_command.
+        # Never expose the Docker socket or inherit the server environment in the worker.
+        for path, target in (
+            (directory, "/bridge"),
+            (INPUT / "lib/x86_64", "/intl"),
+            (INPUT / "assets", "/assets"),
+        ):
+            if not path.samefile(target):
+                raise RuntimeError(f"Unexpected runtime mount: {target}")
+        command = ["env", "-i", "LD_LIBRARY_PATH=/bridge:/intl", str(DEFAULT_LINKER)]
+        image = "local-api34"
+    elif allow_portable and not Path(ndk).is_dir() and (ROOT / PORTABLE).exists():
+        directory = ROOT / PORTABLE
+        verify_portable(directory)
+    else:
+        compile_worker(ndk)
+    if not in_container:
+        command, image = docker_command(directory)
     identity = json.loads(
         subprocess.check_output([*command, "/bridge/bridge-build"], timeout=45)
     )
@@ -111,7 +133,7 @@ def prepare_worker(ndk=NDK):
         "inputsChecked": count,
         "inputsSha256": digest(INPUT / "inputs.json"),
         "image": image,
-        "bridgeSha256": digest(NATIVE / "libclash_sim.so"),
-        "workerSha256": digest(NATIVE / "replay-worker"),
+        "bridgeSha256": digest(directory / "libclash_sim.so"),
+        "workerSha256": digest(directory / "replay-worker"),
         "engineSha256": digest(INPUT / "lib/x86_64/libg.so"),
     }

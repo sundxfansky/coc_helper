@@ -124,10 +124,10 @@ def sample(key):
     return dict(s, objects=[cn_sample(o, th) for o in s["objects"]])
 
 
-def project(key):
+def project(key, objects=None):
     items = [
         dict(key=o["name"], x=o["x"] - 3, y=o["y"] - 3, level=o["level"] or 1)
-        for o in sample(key)["objects"]
+        for o in (sample(key)["objects"] if objects is None else objects)
     ]
     return dict(
         format="clash-playground-village",
@@ -318,7 +318,7 @@ class Host(Preview):
             page = page.replace(
                 b"<html ",
                 b"<html data-mac "
-                + (b"data-intl " if international() else b"data-cn " if CN else b"")
+                + (b"data-intl data-layout-links " if international() else b"data-cn " if CN else b"")
                 + (b"data-check " if lab else b""),
                 1,
             )
@@ -347,9 +347,17 @@ class Host(Preview):
         if not self.local() or self.headers.get_content_type() != "application/json":
             return self.json({}, 403)
         path = urlsplit(self.path).path
+        if international() and path == "/api/layout-link":
+            from layout_links import respond
+            return respond(self)
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= 240000:
+            if international() and path == "/api/scene":
+                from layout_links import MAX_BYTES
+                if not 0 < size <= MAX_BYTES + 4096:
+                    from localization import tr
+                    return self.json({"error": tr(self.lang, "layout_snapshot_limit")}, 400)
+            elif not 0 < size <= 240000:
                 raise ValueError("请求体为空或超过 240 KB")
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):

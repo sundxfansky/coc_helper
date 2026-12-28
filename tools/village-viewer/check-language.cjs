@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 const dataMode = process.argv.includes('--data');
-const base = `http://127.0.0.1:${dataMode ? 8796 : 8795}`;
+const base = 'http://127.0.0.1:' + (process.env.COCHELPER_TEST_PORT || (dataMode ? 8796 : 8795));
 const headings = {en: 'Settings', fr: 'Réglages', 'zh-CN': '设置'};
 
 async function main() {

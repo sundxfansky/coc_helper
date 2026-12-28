@@ -77,6 +77,15 @@ def cn_server(
             bundled = doc is None
             if bundled:
                 doc = offline.project(data.get("layout"))
+            elif international and isinstance(doc, dict) and isinstance(doc.get("input"), dict) and doc["input"].get("action") == "OpenLayout":
+                # Keep the data-only preview's existing level policy for linked geometry.
+                from layout_links import resolve
+                linked = resolve({"link": doc["input"].get("normalized_identifier"), "snapshot": doc})
+                points = linked["document"]["village"]["layout"]["objects"]
+                objects = [offline.cn_sample(dict(offline.TYPES[str(p["data"]["global_id"])],
+                                                  level=None, x=p["x"], y=p["y"]), linked["th"]) for p in points]
+                doc = offline.project(linked["key"], objects)
+                bundled = True
             checked = offline.edited(doc)
             th = checked["generation"]["target_town_hall_level"]
             village = village_editor.home_village(doc, th, database=database)

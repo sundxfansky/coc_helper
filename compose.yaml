@@ -1,0 +1,83 @@
+name: cochelper
+
+x-common: &common
+  platform: linux/amd64
+  pull_policy: never
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "3"
+
+services:
+  prepare:
+    <<: *common
+    image: cochelper-viewer:19.32.18
+    network_mode: none
+    # Only this one-shot importer can read a ZIP owned by the SSH user (mode 0600).
+    user: "0:0"
+    cap_add: [DAC_OVERRIDE]
+    command: ["python", "tools/deploy/vps_runtime.py", "install"]
+    volumes:
+      - type: bind
+        source: ./COCHelper-Runtime-19.32.18.zip
+        target: /input.zip
+        read_only: true
+        bind:
+          create_host_path: false
+      - runtime:/data/local/tmp
+  viewer:
+    <<: *common
+    image: cochelper-viewer:19.32.18
+    build:
+      context: .
+      target: viewer
+    init: true
+    restart: unless-stopped
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    networks: [backend]
+    volumes:
+      - runtime:/data/local/tmp:ro
+      - armies:/app/extracts/derived/village-viewer/compositions-190032019
+    healthcheck:
+      test: ["CMD", "python", "tools/deploy/vps_runtime.py", "health"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      retries: 4
+  gateway:
+    <<: *common
+    image: cochelper-gateway:19.32.18
+    build:
+      context: .
+      target: gateway
+    depends_on:
+      viewer:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [frontend, backend]
+    ports:
+      - "127.0.0.1:8795:8795"
+    tmpfs:
+      - /tmp:size=96m,noexec,nosuid,nodev
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -qO- http://127.0.0.1:8795/health | grep -q 'docker'
+      interval: 20s
+      timeout: 8s
+      start_period: 15s
+      retries: 3
+
+networks:
+  frontend: {}
+  backend:
+    internal: true
+volumes:
+  runtime:
+  armies:

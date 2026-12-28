@@ -796,3 +796,145 @@ export function paintBoard(c,{size,kind,index,top,grid,palette,items,selected,gh
     oval(c,shot.color,u,v-.4,.3);
   }
 }
+
+// Visual imports use the installed Home sprites, not the positions of any sample village.
+// Normalize the board to 12×9 half tiles, with room around it for tall buildings.
+const photoSide=1248, photoHeight=1024;
+const photoTemplates=new Map();
+// Average a 3×3 neighbourhood: scaling, JPEG noise and subpixel offsets otherwise
+// dominate the difference on fine details such as bricks and roof lines.
+function photoPixels(canvas,ctx) {
+  const {width,height}=canvas, stride=4*width;
+  const src=ctx.getImageData(0,0,width,height).data, out=new Uint8ClampedArray(src.length);
+  for(let y=1;y<height-1;y++) for(let i=y*stride+4;i<(y+1)*stride-4;i++) {
+    out[i]=(src[i-stride-4]+src[i-stride]+src[i-stride+4]+src[i-4]+src[i]+src[i+4]+
+            src[i+stride-4]+src[i+stride]+src[i+stride+4])/9;
+  }
+  return out;
+}
+
+async function photoTemplate(key, spec, url, wall) {
+  const id=key+":"+url;
+  if(photoTemplates.has(id)) return photoTemplates.get(id);
+  const image=new Image();
+  image.src=url;
+  await image.decode();
+  const art=readSprite(image);
+  const canvas=document.createElement("canvas");
+  canvas.width=canvas.height=160;
+  const ctx=canvas.getContext("2d");
+  ctx.imageSmoothingQuality="high";
+  ctx.translate(80,100);
+  ctx.scale(12,12);
+  drawPlacement(ctx,art,0,0,spec.w,key,spec.group,false,wall,"home");
+  const rgba=photoPixels(canvas,ctx);
+  const opaque=[];
+  for(let i=0;i<rgba.length;i+=4) if(rgba[i+3]>225) opaque.push(i);
+  if(opaque.length<24) return null;
+  // Spread the first probes over the whole image so bad matches fail early.
+  const count=Math.min(97,opaque.length), samples=new Int32Array(4*count);
+  let variance=0;
+  for(let i=0;i<count;i++) {
+    const j=opaque[Math.floor(((i*.618033989+.5)%1)*opaque.length)];
+    samples[i*4]=4*((j/4%160-80)+(Math.floor(j/640)-100)*photoSide);
+    for(let c=0;c<3;c++) samples[i*4+c+1]=rgba[j+c];
+  }
+  for(let c=1;c<=3;c++) {
+    let sum=0, squares=0;
+    for(let i=c;i<samples.length;i+=4) {sum+=samples[i]; squares+=samples[i]**2;}
+    variance+=squares/count-(sum/count)**2;
+  }
+  const result={samples, contrast:Math.max(24,Math.min(65,Math.sqrt(variance/3)))};
+  photoTemplates.set(id,result);
+  return result;
+}
+
+// Look for the best local alignment. Even a few pixels of error at a corner
+// can shift the entire grid, especially when the image is scaled to fit a phone.
+function photoOffsets(steps) {
+  return steps.flatMap(v=>steps.map(u=>4*(u+v*photoSide)));
+}
+const coarseOffsets=photoOffsets([-3,-1,1,3]);
+const fineOffsets=photoOffsets([-1,0,1]).filter(Boolean);
+function scanPhoto(pixels, template, key, level, {w,h}, hits) {
+  const {samples,contrast}=template;
+  const n=samples.length/4, unit=3*(contrast+24);
+  const cap=unit*1.25, cutoff=unit*n*.42;
+  function difference(base,limit) {
+    let sum=0;
+    for(let i=0;i<samples.length;i+=4) {
+      const j=base+samples[i];
+      const diff=Math.abs(pixels[j]-samples[i+1])+Math.abs(pixels[j+1]-samples[i+2])+Math.abs(pixels[j+2]-samples[i+3]);
+      sum+=Math.min(cap,diff);
+      if(sum>=limit || (i===12 && sum>unit*3.6) || (i===44 && sum>unit*8)) return limit;
+    }
+    return sum;
+  }
+  for(let y=0;y<=44-h;y++) for(let x=0;x<=44-w;x++) {
+    const center=4*(photoSide/2+12*(x-y)+photoSide*(photoHeight/2+9*(x+y+w-44)));
+    let best=cutoff*1.2, anchor=0;
+    for(const offset of coarseOffsets) {
+      const sum=difference(center+offset,best);
+      if(sum<best) { best=sum; anchor=center+offset; }
+    }
+    if(!anchor) continue;
+    let match=anchor;
+    for(const offset of fineOffsets) {
+      const sum=difference(anchor+offset,best);
+      if(sum<best) { best=sum; match=anchor+offset; }
+    }
+    if(best>=cutoff) continue;
+    // Flat backgrounds and empty panels are not objects, even if their colour matches.
+    let min=765,max=0;
+    for(let i=0;i<samples.length;i+=4) {
+      const j=match+samples[i], rgb=pixels[j]+pixels[j+1]+pixels[j+2];
+      min=Math.min(min,rgb);max=Math.max(max,rgb);
+    }
+    // A loose alignment is more likely to come from an adjacent wall or trap.
+    const delta=(match-center)/4, v=Math.round(delta/photoSide), u=delta-v*photoSide;
+    const penalty=1.5*Math.max(0,Math.abs(u)-1,Math.abs(v)-1);
+    const score=Math.round(100*(1-best/(unit*n))-penalty);
+    if(max-min>90 && score>=59) hits.push({key,x,y,level,score});
+  }
+}
+
+export async function matchPhoto(bitmap,grid,palette,th,progress,signal) {
+  const canvas=document.createElement("canvas");
+  canvas.width=photoSide;canvas.height=photoHeight;
+  const ctx=canvas.getContext("2d");
+  ctx.translate(photoSide/2,photoHeight/2);
+  ctx.scale(12/grid.dx,9/grid.dy);
+  ctx.drawImage(bitmap,-grid.cx,-grid.cy);
+  const pixels=photoPixels(canvas,ctx);
+  const jobs=[], hits=[];
+  for(const [key,spec] of Object.entries(palette)) {
+    const seen=new Set();
+    for(let level=spec.images.length;level>0;level--) {
+      if(key==="Town Hall" && level!==th) continue;
+      const wall=spec.walls?.[level];
+      const poses=wall ? [...Object.values(wall.standard),...Object.values(wall.corner??{})] : [null];
+      for(const pose of poses) {
+        const url=pose?.url??spec.images[level-1];
+        if(!url || seen.has(url)) continue;
+        seen.add(url);
+        jobs.push({key,spec,level,url,pose});
+      }
+    }
+  }
+  let loaded=0;
+  for(let i=0;i<jobs.length;i+=10) {
+    signal.throwIfAborted();
+    const batch=jobs.slice(i,i+10);
+    const templates=await Promise.all(batch.map(j=>photoTemplate(j.key,j.spec,j.url,j.pose).catch(()=>null)));
+    signal.throwIfAborted();
+    for(const [k,template] of templates.entries()) if(template) {
+      const {key,spec,level}=batch[k];
+      scanPhoto(pixels,template,key,level,spec,hits);
+      loaded++;
+    }
+    progress(i+batch.length,jobs.length);
+    await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  if(!loaded) throw Error("art");
+  return hits;
+}

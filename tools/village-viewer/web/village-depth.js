@@ -155,3 +155,30 @@ export function wallPoses(objects, styles, destroyed) {
   }
   return poses;
 }
+
+// Screenshot coordinates refer to the 44×44 buildable diamond, without the deployment rim.
+export function photoGrid([top, right, bottom]) {
+  if (![top,right,bottom].every(p=>Number.isFinite(p?.x) && Number.isFinite(p?.y))) return null;
+  const cx=(top.x+bottom.x)/2, cy=(top.y+bottom.y)/2;
+  const dx=(right.x-cx)/44, dy=(bottom.y-top.y)/88;
+  if (dx<4 || dy<3 || dy/dx<.45 || dy/dx>1 || Math.abs(top.x-bottom.x)>dx*2 || Math.abs(right.y-cy)>dy*3) return null;
+  return {cx,cy,dx,dy,
+    project:(x,y)=>[cx+(x-y)*dx, cy+(x+y-44)*dy],
+    inverse:(u,v)=>[(44+(v-cy)/dy+(u-cx)/dx)/2, (44+(v-cy)/dy-(u-cx)/dx)/2]};
+}
+
+// Prefer a single high-scoring match to several mutually exclusive guesses.
+export function photoPlacements(hits, palette, threshold, hall) {
+  const result=[], occupied=new Uint8Array(44*44);
+  const candidates=hits.filter(p=>p.score>=threshold).sort((a,b)=>b.score-a.score);
+  if (hall) candidates.unshift(hall);
+  next: for (const p of candidates) {
+    const {x,y,key}=p, {w,h}=palette[key];
+    if (key==="Town Hall" && result.some(o=>o.key===key)) continue;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x<0 || y<0 || x+w>44 || y+h>44) continue;
+    for(let i=x;i<x+w;i++) for(let j=y;j<y+h;j++) if(occupied[i+j*44]) continue next;
+    for(let i=x;i<x+w;i++) for(let j=y;j<y+h;j++) occupied[i+j*44]=1;
+    result.push(p);
+  }
+  return result;
+}

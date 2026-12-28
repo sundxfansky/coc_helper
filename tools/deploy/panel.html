@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>COCHelper · 部署中心</title><link rel="stylesheet" href="/panel.css"><script defer src="/panel.js"></script>
+</head>
+<body>
+<header><nav><svg class="logo" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#103d37"/><path d="m7 14 11-6 11 6-11 6z" fill="#94f4c8"/><path d="m7 18 11 6 11-6m-22 5 11 6 11-6" fill="none" stroke="#94f4c8" stroke-width="2"/></svg><b>COCHelper</b><span class="bar"></span><span data-key="title"></span><div class="spacer"></div><span id="connection"></span><select aria-label="Language" id="lang"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="fr">Français</option></select></nav></header>
+<main>
+<div class="tabs"><button id="deploy" data-key="deploy"></button><button id="export" data-key="export"></button></div>
+<section class="hero">
+<div class="intro"><div class="version">MACOS <i> / </i> APPLE SILICON <i> / </i> 19.32.18</div>
+<h1 id="title"></h1><p id="description"></p>
+<div class="actions"><button id="start" disabled></button><a id="open" target="_blank" rel="noopener" data-key="open" hidden></a><button id="folder" data-key="folder"></button></div></div>
+<svg class="isometric" viewBox="0 0 355 205" aria-hidden="true">
+<defs><pattern id="grid" width="62" height="32" patternUnits="userSpaceOnUse"><path d="M0 0 62 32M0 32 62 0" stroke="#a4cec2" stroke-width=".7"/></pattern>
+<g id="unit" stroke-linejoin="round" stroke="#194d43" stroke-width="1.6"><path d="m0 41 83 42 83-42v19l-83 42L0 60z" fill="#347966"/><path d="M83 83v19L0 60V41Z" fill="#174c44"/><path d="M0 41 83 0l83 41-83 42Z" fill="#def8eb"/><path d="M12 55 40 69" stroke="#81e9bd" stroke-width="3"/><path d="m133 66 4-2m4-2 4-2m4-2 4-2" stroke="#b5f7d9" stroke-width="4"/></g></defs>
+<path fill="url(#grid)" d="M0 0h355v205H0z" opacity=".55"/><path d="m78 143 96-48 96 48-96 48z" fill="#a2d6c4"/>
+<g transform="translate(90,78)"><use href="#unit"/></g><g transform="translate(90,48)"><use href="#unit"/></g><g transform="translate(90,18)"><use href="#unit"/></g>
+<path d="m131 59 42-21 42 21-42 21z" fill="#74d9ab" stroke="#246556" stroke-width="1.4"/><path d="m157 58 13 7 21-12" fill="none" stroke="#174c44" stroke-width="4" stroke-linecap="round"/>
+<path d="M53 75v27l26 13m193-21 32-16V57M57 143l21-11m207 12 18-9" stroke="#358b74" stroke-width="1.6" fill="none"/><g fill="#6dd8a7" stroke="#1d6253" stroke-width="1.5"><circle cx="53" cy="74" r="5"/><circle cx="304" cy="57" r="5"/><circle cx="57" cy="143" r="4"/><circle cx="303" cy="135" r="4"/></g></svg>
+</section>
+<div id="message" role="alert" hidden></div>
+<div class="columns">
+<section class="steps card"><div class="heading"><h2 data-key="steps"></h2><strong id="count"></strong></div><progress id="meter" max="100" value="0"></progress><ol id="list"></ol></section>
+<section class="console card"><div class="heading"><h2><span class="term">›_</span> <span data-key="log"></span></h2><div class="spacer"></div><button id="copy" data-key="copy"></button><a id="download" href="/log" download="COCHelper.log" data-key="download"></a></div>
+<div id="output" tabindex="0" role="log"></div><div class="foot"><span id="status" role="status"></span><span id="elapsed"></span></div></section>
+</div>
+<footer><span id="where"></span><span id="build">190032019 · 127.0.0.1:8795</span></footer>
+</main>
+</body></html>

@@ -1,5 +1,5 @@
 # Source from the repository root.
-export PATH="$PWD/.tools/docker-local/bin:$PATH"
+export PATH="$PWD/.tools/docker-local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export COLIMA_HOME="$HOME/.local/share/cochelper/vm"
 export DOCKER_CONFIG="$PWD/.tools/docker-local/config"
 unset DOCKER_CONTEXT DOCKER_HOST

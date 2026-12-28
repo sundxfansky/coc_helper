@@ -40,3 +40,8 @@ __pycache__/
 
 # macOS Finder metadata
 .DS_Store
+
+# Private, machine-to-machine runtime bundle
+/COCHelper-Runtime-*.zip
+/.cochelper-hub.json
+/compose.override.yaml

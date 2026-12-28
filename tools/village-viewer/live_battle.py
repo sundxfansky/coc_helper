@@ -450,6 +450,10 @@ class LiveBattles:
         self.stopped = Event()
         self.thread = None
 
+    def busy(self):
+        with self.lock:
+            return any(b.status in ("preparing", "running", "paused") for b in self.battles.values())
+
     def start(self, pool, document, placed, orders, *, projectiles=False, spells=False, defenses=False, speed=1,
               actor_visuals=False):
         with self.lock:

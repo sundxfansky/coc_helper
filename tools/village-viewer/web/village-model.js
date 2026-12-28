@@ -12,9 +12,9 @@ export function saveProject(doc, {id = crypto.randomUUID(), index = 0, overview 
   return id;
 }
 
-export function exportProject(doc) {
+export function exportProject(doc, name = doc.name) {
   const link=document.createElement("a");
-  link.download=doc.name+".json";
+  link.download=name+".json";
   link.href=URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)],{type:"application/json"}));
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);

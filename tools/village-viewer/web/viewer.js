@@ -1797,6 +1797,7 @@ async function loadScene(recenter = false) {
     }
     document.dispatchEvent(new Event("village-replay-input"));
     ready?.then(() => { if (scene === result) invalidateWorld(); });
+    return true;
   } catch (error) {
     if (request === ticket) message(error.message || t("scene_failed"), true);
   } finally {
@@ -1840,6 +1841,14 @@ async function loadCatalogue(preferredId) {
   }
 }
 
+function setImportedLayout(document, name, th) {
+  uploaded = { id: "local-file", document, name, th, origin:"imported" };
+  populateLevels(previewOnly ? [th] : Array.from({length:19}, (_, i) => i + 1), th);
+  byId("file-label").textContent = name;
+  layoutSortButton.disabled = true;
+  byId("layout-tags").hidden = true;
+}
+
 async function importFile(file) {
   if (!file) return;
   try {
@@ -1858,11 +1867,7 @@ async function importFile(file) {
     const linked = /^TH(\d{1,2}):/.exec(document.input?.normalized_identifier ?? "")?.[1];
     const hinted = document.generation?.target_town_hall_level || document.layout?.town_hall_level || Number(linked || named);
     const th = hinted >= 1 && hinted <= 19 ? hinted : Number(byId("catalog-th").value) || 19;
-    uploaded = { id: "local-file", document, name: file.name, th, origin:"imported" };
-    populateLevels(Array.from({ length: 19 }, (_, i) => i + 1), th);
-    byId("file-label").textContent = file.name;
-    layoutSortButton.disabled = true;
-    byId("layout-tags").hidden = true;
+    setImportedLayout(document, file.name, th);
     const generation = document.generation;
     if (generation) {
       const { from, to } = generation.progression_range ?? {};
@@ -2235,6 +2240,14 @@ function visitPublicPlan(kind,id) {
 }
 const previewOnly = document.documentElement.hasAttribute("data-preview");
 const macHost = document.documentElement.hasAttribute("data-mac");
+if (document.documentElement.hasAttribute("data-layout-links")) {
+  const {setupLayoutLinks, setupPhotoImport} = await import("./layout-links.js");
+  if (!previewOnly) setupPhotoImport(getVillageCatalogue, project => visitEditor("home", project));
+  setupLayoutLinks((document, key, th) => {
+    setImportedLayout(document, key, th);
+    return loadScene(true);
+  });
+}
 if (macHost) {
   const bar = document.querySelector(".preview-label");
   bar.replaceChildren();

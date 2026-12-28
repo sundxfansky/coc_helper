@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isometricOrder, markerColors, markerLabel, paintBase, wallPoses } from "./web/village-depth.js";
+import { isometricOrder, markerColors, markerLabel, paintBase, photoGrid, photoPlacements, wallPoses } from "./web/village-depth.js";
 
 test("offline map labels fit the tile and use the same hall color across villages", () => {
   assert.equal(markerLabel("Mortar"), "MOR");
@@ -66,4 +66,31 @@ test("the alternate axis and ambiguous imported footprints have deterministic or
   const foreground = wall(8, 11, 14);
   const rear = wall(5, 12, 9);
   assert.deepEqual(isometricOrder([foreground, overlapping, rear, building]).map(item => item.id), [5, 6, 7, 8]);
+});
+
+
+test("screenshot calibration maps the buildable diamond, not the deployment rim", () => {
+  const top={x:600,y:104}, right={x:1128,y:500}, bottom={x:600,y:896};
+  const grid=photoGrid([top,right,bottom]);
+  assert.deepEqual(grid.project(0,0), [600,104]);
+  assert.deepEqual(grid.project(44,0), [1128,500]);
+  assert.deepEqual(grid.project(44,44), [600,896]);
+  assert.deepEqual(grid.inverse(...grid.project(25.5,11)), [25.5,11]);
+  for (const corners of [[top,right], [bottom,right,top], [top,bottom,right],
+                         [top,{x:601,y:500},bottom], [top,{x:NaN,y:500},bottom]]) {
+    assert.equal(photoGrid(corners),null);
+  }
+});
+
+test("screenshot drafts filter weak, overlapping and off-board items, preferring a manually marked hall", () => {
+  const palette={"Town Hall":{w:4,h:4}, Wall:{w:1,h:1}, Cannon:{w:3,h:3}};
+  const wall={key:"Wall",x:43,y:43,score:65};
+  const cannon={key:"Cannon",x:7,y:7,score:80};
+  const hall={key:"Town Hall",x:2,y:2,score:90};
+  const manual={key:"Town Hall",x:9,y:9};
+  const hits=[wall, {...wall,x:42,score:64}, {...wall,x:7,y:7,score:79}, cannon,
+              {...cannon,x:42}, {...cannon,x:-1}, {...hall,x:25,score:78}, hall];
+  assert.deepEqual(photoPlacements(hits,palette,65),[hall,cannon,wall]);
+  assert.deepEqual(photoPlacements(hits,palette,65,manual),[manual,hits[2],wall]);
+  assert.deepEqual(photoPlacements(hits,palette,95),[]);
 });

@@ -2,23 +2,50 @@
 
 import argparse
 import json
+import os
+import re
 from contextlib import ExitStack
+
+
+def forwarded_request(headers):
+    """An SSH forward may use a different local port from the one inside Docker."""
+    hosts = headers.get_all("Host", [])
+    origins = headers.get_all("Origin", [])
+    if len(hosts) != 1 or not re.fullmatch(
+        r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", hosts[0]
+    ):
+        return False
+    return not origins or origins == ["http://" + hosts[0]]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8795)
+    parser.add_argument("--container", action="store_true", help="Use the private Compose runtime")
     args = parser.parse_args()
     import game_version
 
     game_version.VIEWER_RELEASE = game_version.INTL_190032019
     import serve
     from intl_runtime import prepare_worker
-    from verify_intl import REFERENCE, checked
+    from verify_intl import REFERENCE, check_live, checked
+
+    class ForwardedViewer(serve.Viewer):
+        def parse_request(self):
+            if not super().parse_request():
+                return False
+            if not forwarded_request(self.headers):
+                self.send_error(403)
+                return False
+            return True
 
     with ExitStack() as resources:
+        if args.container:
+            cmd, info = prepare_worker(in_container=True)
+        address = "0.0.0.0" if args.container else "127.0.0.1"
+        viewer = ForwardedViewer if args.container else serve.Viewer
         server = resources.enter_context(
-            serve.ViewerServer(("127.0.0.1", args.port), serve.Viewer)
+            serve.ViewerServer((address, args.port), viewer)
         )
         server.layouts = serve.BundledLayouts()
         art = serve.DERIVED / "village-viewer/apk-190032019"
@@ -41,13 +68,17 @@ def main():
         server.army_library = serve.CompositionLibrary(
             serve.DERIVED / "village-viewer/compositions-190032019", server.sprites
         )
-        cmd, info = prepare_worker()
+        if not args.container:
+            cmd, info = prepare_worker(allow_portable=True)
         server.replay = resources.enter_context(serve.ReplayPool(2, worker_command=cmd))
         resources.callback(server.live_battles.close)
         doc = json.loads(REFERENCE.read_bytes())
         score = checked(server.replay.run(doc), doc)
         if not server.replay.live_available or not score["scoreFinalized"]:
             raise RuntimeError("Native worker failed the Home Village smoke test")
+        if args.container:
+            check_live(server.replay, doc, score)
+            print("Native replay, live deployment and reset passed", score, flush=True)
         server.native_info = {
             "build": info["guest"]["bridgeBuild"],
             "version": "19.32.18",
@@ -55,6 +86,9 @@ def main():
             "live": True,
             "workers": 2,
         }
+        if args.container:
+            server.native_info["runtime"] = "docker"
+            server.native_info["revision"] = os.environ.get("COCHELPER_REVISION", "local")
         print(
             f"国际服 19.32.18 · 原生战斗 http://127.0.0.1:{server.server_port}/",
             flush=True,

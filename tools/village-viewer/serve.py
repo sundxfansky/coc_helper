@@ -632,7 +632,10 @@ class Viewer(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path
         if path == "/health" and hasattr(self.server, "native_info"):
-            self.json(self.server.native_info)
+            info = self.server.native_info
+            if info.get("runtime") == "docker":
+                info = {**info, "liveBusy": self.server.live_battles.busy()}
+            self.json(info)
             return
         if path == "/api/trial-clips":
             packs = (BATTLE_CLIPS / "trials.json", BATTLE_CLIPS / "trial-models.json", BATTLE_CLIPS / "trial-scenery.json")
@@ -649,7 +652,7 @@ class Viewer(BaseHTTPRequestHandler):
             page = "index.html" if path == "/" else path[1:] + ".html"
             body = index_page(lang, page)
             if hasattr(self.server, "native_info"):
-                body = body.replace(b"<html ", b'<html data-native-build="190032019" ', 1)
+                body = body.replace(b"<html ", b'<html data-native-build="190032019" data-layout-links ', 1)
             self.reply(body, "text/html; charset=utf-8", lang=lang)
             return
         if path == "/api/village-catalogue":
@@ -723,6 +726,7 @@ class Viewer(BaseHTTPRequestHandler):
             "/fonts/lilita-one-latin.woff2": ("fonts/lilita-one-latin.woff2", "font/woff2"),
             "/fonts/source-sans-3-latin.woff2": ("fonts/source-sans-3-latin.woff2", "font/woff2"),
             "/viewer.js": ("viewer.js", "text/javascript; charset=utf-8"),
+            "/layout-links.js": ("layout-links.js", "text/javascript; charset=utf-8"),
             "/battle-art.js": ("battle-art.js", "text/javascript; charset=utf-8"),
             "/battle-fx.js": ("battle-fx.js", "text/javascript; charset=utf-8"),
             "/battle-actors.js": ("battle-actors.js", "text/javascript; charset=utf-8"),
@@ -766,6 +770,9 @@ class Viewer(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = urlsplit(self.path).path
+        if route == "/api/layout-link" and hasattr(self.server, "native_info"):
+            from layout_links import respond
+            return respond(self)
         live_route = LIVE_ROUTE.fullmatch(route)
         if (route not in ("/api/scene", "/api/inference", "/api/army", "/api/army-library", "/api/live", "/api/replay", "/api/trial")
                 and (not live_route or live_route[2] == "recording")):

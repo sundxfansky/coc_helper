@@ -1,0 +1,26 @@
+# Only the program goes to the builder. The private ZIP is mounted at runtime.
+**
+!LICENSE
+!analysis/schemas/*.json
+!examples/reference-19.32.4/attack.json
+!examples/villages/*.json
+!tools/clash-replay/*.py
+!tools/game-data/*.py
+!tools/share-link-resolver/*.py
+!tools/share-link-resolver/runtime-aliases-19.32.4.json
+!tools/village-viewer/*.py
+!tools/village-viewer/preview-types.json
+!tools/village-viewer/fixtures/composition-examples.json
+!tools/village-viewer/web/*.css
+!tools/village-viewer/web/*.gif
+!tools/village-viewer/web/*.html
+!tools/village-viewer/web/*.js
+!tools/village-viewer/web/*.json
+!tools/village-viewer/web/*.svg
+!tools/village-viewer/web/*-LICENSE.txt
+!tools/village-viewer/web/fonts/*.woff2
+!tools/village-viewer/web/fonts/*-OFL.txt
+!tools/deploy/bundle.py
+!tools/deploy/vps_runtime.py
+!tools/deploy/nginx.conf
+**/test_*.py

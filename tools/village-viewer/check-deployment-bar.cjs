@@ -2,9 +2,17 @@
 // Chrome profile and the built-in practice army. Nothing is saved.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const base = 'http://127.0.0.1:8795';
+const base = 'http://127.0.0.1:' + (process.env.COCHELPER_TEST_PORT || '8795');
 const list = '#composition-units';
 const first = list + ' button[data-source="4000000"]';
+
+// The scene and roster finish loading independently. Both can replace the card
+// nodes. Wait before sending keyboard input or measuring the first card.
+async function ready(page) {
+  await page.locator('#view-subtitle').filter({hasText:'个物件'}).waitFor();
+  await page.locator('#view-message').waitFor({state:'hidden'});
+  await page.locator('#import-replay:enabled').waitFor({state:'attached'});
+}
 
 async function practiceArmy(page) {
   await page.locator('#composition-select').selectOption({label:'多兵种下兵练习'});
@@ -52,6 +60,7 @@ async function desktop(page) {
   await page.locator('#settings-troop-bar').uncheck();
   await page.locator('#settings-apply').click();
   await page.reload();
+  await ready(page);
   await page.locator('#inference-panel #composition-units button').first().waitFor();
   assert.equal(await bar.isVisible(), false);
   await page.locator('#open-settings').click();
@@ -59,6 +68,7 @@ async function desktop(page) {
   await size.press('ArrowLeft');
   await page.locator('#settings-apply').click();
   await page.reload();
+  await ready(page);
   await page.locator('.deployment-strip ' + first + ':enabled').waitFor();
   await page.waitForFunction(width => {
     const card = document.querySelector('#composition-units button');
@@ -217,6 +227,7 @@ async function main() {
       const response = await page.request.get(base + '/health');
       assert.equal((await response.json()).build, 190032019);
       await page.goto(base + '/?lang=zh-CN');
+      await ready(page);
       await page.locator(first).waitFor();
       try {
         if (touch) await mobile(page);

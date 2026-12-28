@@ -58,6 +58,29 @@
             <span id="file-label">{{import_layout}}</span>
           </label>
           <input type="file" id="file-input" accept=".json,.jcl,.cjson,application/json" class="visually-hidden">
+          <details id="layout-link-panel">
+            <summary>{{layout_link}}</summary>
+            <form id="layout-link-form">
+              <label for="layout-source-mode">{{layout_lookup_source}}</label>
+              <select id="layout-source-mode" autocomplete="off">
+                <option value="local">{{layout_source_local}}</option>
+                <option value="upstream">{{layout_source_upstream}}</option>
+                <option value="custom">{{layout_source_custom}}</option>
+              </select>
+              <input id="layout-endpoint" type="url" maxlength="1024" autocomplete="off" spellcheck="false" hidden disabled
+                     aria-label="{{layout_source_custom}}" placeholder="https://example.org/layouts">
+              <input id="layout-link" type="text" maxlength="2048" required autocomplete="off" autocapitalize="off" spellcheck="false"
+                     aria-label="{{layout_link}}" aria-describedby="layout-link-status" placeholder="https://link.clashofclans.com/…">
+              <button type="submit" class="panel-toggle">{{layout_lookup}}</button>
+            </form>
+            <div id="layout-link-status" class="field-hint" role="status">{{layout_link_hint}}</div>
+            <button id="add-snapshot" type="button" class="panel-toggle" hidden>{{layout_snapshot_add}}</button>
+            <input type="file" id="snapshot-file" accept=".json,.jcl,application/json" hidden>
+            <button id="export-snapshot" type="button" class="panel-toggle" hidden>{{ve_export}}</button>
+            <a id="game-layout" class="panel-toggle" target="_blank" rel="noopener noreferrer" hidden>{{photo_game}}</a>
+          </details>
+          <button id="photo-start" class="panel-toggle" type="button" hidden>{{photo_start}}</button>
+          <input type="file" id="photo-file" accept="image/png,image/jpeg,image/webp" hidden>
         </div>
       </section>
       <section class="panel-block" id="progression-panel">
@@ -466,6 +489,21 @@
       </section>
     </aside>
   </main>
+  <dialog id="photo-dialog" aria-labelledby="photo-title">
+    <header><h2 id="photo-title">{{photo_start}}</h2><button class="panel-toggle" id="photo-close">{{ve_close}}</button></header>
+    <p id="photo-hint">{{photo_hint}}</p>
+    <canvas id="photo-canvas" aria-label="{{photo_hint}}"></canvas>
+    <div id="photo-status" role="status"></div>
+    <footer>
+      <label>{{town_hall}} <select id="photo-th"></select></label>
+      <button class="panel-toggle" id="photo-reset">{{photo_reset}}</button>
+      <button class="panel-toggle" id="photo-scan" disabled>{{photo_scan}}</button>
+      <label id="photo-cutoff" hidden>{{photo_threshold}} <input id="photo-score" type="range" min="59" max="95" value="65"><output id="photo-value">65</output></label>
+      <button class="panel-toggle" id="photo-hall" hidden>{{photo_hall}}</button>
+      <button class="panel-toggle" id="photo-export" disabled>{{ve_export}}</button>
+      <button class="panel-toggle" id="photo-edit" disabled>{{ve_edit}}</button>
+    </footer>
+  </dialog>
 {{village_library}}
 </body>
 </html>
