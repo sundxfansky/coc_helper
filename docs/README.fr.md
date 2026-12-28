@@ -30,6 +30,12 @@ Ouvre [le village](http://127.0.0.1:8795/?lang=fr). Si le port est occupé, exé
 
 Une fois le dépôt et le jeton configurés, chaque envoi sur `master` teste et publie uniquement le programme. Respecte les autorisations de redistribution des ressources. Sur un VPS déjà installé, `python3 hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime` conserve le ZIP, le volume vérifié et la passerelle.
 
+### Partager le serveur Docker
+
+Chaque profil de navigateur reçoit une identité d’invité dès la première visite. Ses onglets partagent le même invité. Son identifiant apparaît dans **Réglages**. Le volume du serveur conserve ses armées privées. Les plans, les brouillons et les dix derniers combats de **Mes replays récents** restent dans ce navigateur. Exporte les fichiers importants avant de changer de navigateur ou d’effacer les cookies. Un nouvel invité ne retrouve pas les sauvegardes du précédent. L’administrateur peut attribuer les anciens fichiers d’armées partagés, conservés sur le disque.
+
+Deux invités peuvent combattre en direct par défaut. Chacun dispose d’une place en combat ou dans la file d’attente. La préparation commence automatiquement dès qu’une place se libère. **Quitter la file** annule la demande. Pour régler la capacité, définis `COCHELPER_LIVE_SLOTS` entre 1 et 8 dans l’environnement du fichier `compose.hub.yaml` à jour et recrée `viewer`. Un processus supplémentaire reste disponible pour les attaques planifiées et les replays. Garde le contrôle d’accès du proxy inverse. L’identité d’invité ne permet pas d’authentifier une personne. Les lanceurs Mac individuels conservent leur fonctionnement.
+
 ## Déploiement privé sur un VPS avec Docker
 
 Le VPS héberge le moteur natif sur le port 8795 avec les deux éditeurs, les attaques planifiées et en direct et les replays. Utilise un VPS Linux x86-64 de confiance, Docker Engine (version 28 ou ultérieure recommandée) et Compose avec `up --wait`. Le compte SSH doit pouvoir lancer Docker et le port 8795 doit être libre. Prévois environ deux cœurs, 2 Gio de mémoire disponible et 4 Gio d’espace disque libre.
