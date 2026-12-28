@@ -16,19 +16,18 @@ The launchers reuse a running server only if its game build matches and it suppo
 
 ## Use the two Docker images locally
 
-With pull access to the private Docker Hub repository, download [compose.hub.yaml](compose.hub.yaml) and run the following commands in its directory. Replace `yourname/cochelper` with the repository you use. Docker must support `linux/amd64`.
+Download [compose.hub.yaml](compose.hub.yaml) and [compose.zip.yaml](compose.zip.yaml) to the directory containing your verified `COCHelper-Runtime-19.32.18.zip`. The public [program image](https://hub.docker.com/r/dddddongyang/cochelper) can be pulled without signing in. Docker must support `linux/amd64`.
 
 ```sh
-docker login -u yourname
-export COCHELPER_REPOSITORY=yourname/cochelper
-docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
+export COCHELPER_REPOSITORY=dddddongyang/cochelper
+docker compose -f compose.hub.yaml -f compose.zip.yaml up -d --wait --wait-timeout 300
 ```
 
-Open [the viewer](http://127.0.0.1:8795/?lang=en). If port 8795 is occupied, set `COCHELPER_PORT=18795` before starting and open that port instead. The `runtime-19.32.18-40f9ae7c7bb4` image verifies and initializes the resource volume, then exits. The `app-19.32.18` image runs the viewer with read-only resources and a separate army volume.
+Already have the runtime image from the offline package? Run `docker load -i runtime-19.32.18-40f9ae7c7bb4.tar.gz`, set `export COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never` and omit `-f compose.zip.yaml`. You can also omit the ZIP overlay when your registry provides the matching runtime tag. Authenticate with `docker login` for private images. See the [publishing guide](docs/docker-hub.md).
 
-From a source checkout, use `docker compose -f compose.hub.yaml -f compose.dev.yaml up -d --wait --wait-timeout 300` to mount local tools. Refresh the page for web changes and restart the viewer for Python changes. To reuse the resources with the Mac installer, pull the runtime image and run `python3 tools/deploy/images.py export-runtime "$COCHELPER_REPOSITORY"`. The command verifies the ZIP and preserves existing files.
+Open [the viewer](http://127.0.0.1:8795/?lang=en). If needed, set `export COCHELPER_PORT=18795` before starting. The importer exits after verifying the volume. The application mounts it read-only. Armies have a separate volume. Add `-f compose.dev.yaml` after the other Compose files in a source checkout to mount your local code. Refresh for web changes and restart the viewer for Python changes.
 
-The [publishing guide](docs/docker-hub.md) covers private releases and VPS migration. With the repository and token configured, pushes to `master` test and publish the application. The runtime is published separately from a trusted machine. An existing VPS can opt into ten-minute checks and local rollback without changing its gateway.
+With the repository and token configured, pushes to `master` test and publish only the program. Distribute third-party runtime files only with appropriate permission. Existing VPS installations can use `hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime` to keep their verified ZIP, resource volume and gateway.
 
 ## Private VPS deployment with Docker
 

@@ -1,4 +1,4 @@
-# Developers only need this file, Docker Compose and pull access to the private repository.
+# Both images can share a public or private repository. Local runtime images also work.
 name: cochelper-local
 
 x-common: &common
@@ -13,7 +13,8 @@ x-common: &common
 services:
   prepare:
     <<: *common
-    image: ${COCHELPER_REPOSITORY:?Set COCHELPER_REPOSITORY to namespace/repository}:runtime-19.32.18-40f9ae7c7bb4
+    image: ${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:?Set COCHELPER_REPOSITORY to namespace/repository}}:runtime-19.32.18-40f9ae7c7bb4
+    pull_policy: ${COCHELPER_RUNTIME_PULL_POLICY:-missing}
     network_mode: none
     volumes:
       - runtime:/data/local/tmp

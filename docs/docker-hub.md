@@ -1,23 +1,42 @@
 # 两个 Docker 镜像的发布和升级
 
-适用于国际服 19.32.18，构建 190032019。两个镜像共用一个私有仓库，使用独立标签。示例仓库名为 `yourname/cochelper`，请按实际账号或组织替换。
+适用于国际服 19.32.18，构建 190032019。[dddddongyang/cochelper](https://hub.docker.com/r/dddddongyang/cochelper) 是程序的公开仓库，拉取程序无需登录。完整游戏资源与程序独立管理。下表列出各类标签的用途，实际已发布版本请看[标签页](https://hub.docker.com/r/dddddongyang/cochelper/tags)。
 
 | 标签 | 用途 | 什么时候更新 |
 | --- | --- | --- |
 | `app-19.32.18` | 日常跟踪的程序，含前端、Python 服务和运行依赖 | 通过检查的 `master` 推送 |
 | `app-<40 位提交号>` | 同一个程序镜像的提交标签，用于指定版本 | 随程序一起发布 |
-| `runtime-19.32.18-40f9ae7c7bb4` | 资源导入器和已验证的私有 ZIP，含数据库、美术、API 34 文件、x86-64 运行库和适配层 | 只在受信机器上单独发布 |
+| `runtime-19.32.18-40f9ae7c7bb4` | 资源导入器和已验证的 ZIP，含数据库、美术、API 34 文件、x86-64 运行库和适配层 | 只在受信机器上单独发布 |
 
 ## 立即运行和本地开发
 
-有仓库读取权限的开发者只需 Docker、Compose 和 [compose.hub.yaml](../compose.hub.yaml)。请用自己的账号登录，使用有权访问的仓库。镜像平台是 `linux/amd64`，Apple Silicon 需开启 x86-64 模拟。Docker 的端口映射需要能转发到本机。
+准备 Docker 和支持 `linux/amd64` 的 Compose 环境。Apple Silicon 需要 x86-64 模拟。程序和资源有三种搭配方式。
+
+**本地已有原始 ZIP**。将 [compose.hub.yaml](../compose.hub.yaml) 和 [compose.zip.yaml](../compose.zip.yaml) 放在 `COCHelper-Runtime-19.32.18.zip` 旁。导入器使用与查看器相同的程序镜像，只读挂载 ZIP 并核对 SHA-256。也可用 `COCHELPER_RUNTIME_ZIP` 指定文件路径。
 
 ```sh
-docker login -u yourname
+export COCHELPER_REPOSITORY=dddddongyang/cochelper
+docker compose -f compose.hub.yaml -f compose.zip.yaml up -d --wait --wait-timeout 300
+```
+
+**本地已有完整资源镜像**。先加载离线包，再指定本地资源仓库。此模式禁用资源拉取，程序仍从公开仓库获取。
+
+```sh
+docker load -i runtime-19.32.18-40f9ae7c7bb4.tar.gz
+export COCHELPER_REPOSITORY=dddddongyang/cochelper
+export COCHELPER_RUNTIME_REPOSITORY=local/cochelper
+export COCHELPER_RUNTIME_PULL_POLICY=never
+docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
+```
+
+**远程仓库同时提供程序和完整资源**。只有在实际存在匹配的资源标签时才使用此方式。私有镜像请先用自己的账号执行 `docker login`。若两者属于不同仓库，另外设置 `COCHELPER_RUNTIME_REPOSITORY`。从上一种模式切换时先执行 `unset COCHELPER_RUNTIME_PULL_POLICY COCHELPER_RUNTIME_REPOSITORY`。
+
+```sh
 export COCHELPER_REPOSITORY=yourname/cochelper
 docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
-docker compose -f compose.hub.yaml ps -a
 ```
+
+以下命令以远程双镜像为例。ZIP 模式请在所有命令的 `-f compose.hub.yaml` 后保留 `-f compose.zip.yaml`。离线镜像模式请保留环境变量。
 
 访问 [http://127.0.0.1:8795](http://127.0.0.1:8795/?lang=zh-CN)。端口已占用时，在启动前设置 `export COCHELPER_PORT=18795` 并使用对应端口。两套环境并行时，另加 `-p cochelper-dev`，后续命令使用相同的项目名。启动时 `prepare` 校验 ZIP，首次导入到专用卷，完成后显示 `Exited (0)`。程序 `viewer` 应为 `healthy`，资源卷只读，配兵卷单独持久化。浏览器中的阵型和回放请另行导出。停服用 `docker compose -f compose.hub.yaml down`，保留卷时不要加 `-v`。
 
@@ -38,26 +57,40 @@ docker compose -f compose.hub.yaml up -d --no-deps --wait --wait-timeout 300 vie
 **要沿用 Mac 一键部署**，仅需拉取资源镜像。下面的命令从停止状态的容器复制 ZIP，校验完整 SHA-256 后写入仓库根目录，遇到同名文件会停止。再双击 `一键部署.command`。自编译原生适配层仍需 NDK。
 
 ```sh
-docker pull --platform linux/amd64 "$COCHELPER_REPOSITORY:runtime-19.32.18-40f9ae7c7bb4"
-python3 -B tools/deploy/images.py export-runtime "$COCHELPER_REPOSITORY"
+runtime_repo="${COCHELPER_RUNTIME_REPOSITORY:-$COCHELPER_REPOSITORY}"
+if [ "${COCHELPER_RUNTIME_PULL_POLICY:-missing}" != never ]; then
+  docker pull --platform linux/amd64 "$runtime_repo:runtime-19.32.18-40f9ae7c7bb4"
+fi
+python3 -B tools/deploy/images.py export-runtime "$runtime_repo"
 ```
 
 ## 首次发布
 
-先在 Docker Hub 创建**私有**仓库，按需授权其他开发者读取两个镜像。两者共享仓库权限。资源只分发给有权使用的人。上传令牌和 VPS 只读令牌应分开管理，避免写进 Git、命令行或聊天。参见 [Docker Hub 仓库管理](https://docs.docker.com/docker-hub/repos/manage/)和[访问令牌](https://docs.docker.com/security/access-tokens/)。
+使用自己的仓库名替换下面的示例。公开仓库允许所有人拉取其中的镜像，标签之间不能分配不同的读取权限。需要不同访问范围时使用独立仓库或本地资源。不要把已有完整资源的私有仓库直接调成公开。参见 [Docker Hub 仓库访问管理](https://docs.docker.com/docker-hub/repos/manage/access/)。
 
-在有 Docker 和 Python 3.9+ 的可信机器上，从干净的代码提交及已验证的原始 ZIP 构建。ZIP 默认放在仓库根目录，可用 `--zip /path/to/file.zip` 指定。资源标签固定到原始 ZIP 的 SHA-256 前 12 位，打包和安装时核对完整摘要。不同的 ZIP 即使文件名一致也会被拒绝。替换游戏版本时，应重新验收并更新版本、摘要和镜像标签。
+**仅发布程序**。在干净的源码目录使用 Docker 和 Python 3.9+。首次推送可使用已有的 Docker 登录。该模式会匿名核对公开仓库名和可见性，推送认证由 Docker 负责。
 
 ```sh
 export COCHELPER_REPOSITORY=yourname/cochelper
-python3 -B tools/deploy/images.py build-runtime "$COCHELPER_REPOSITORY"
 python3 -B tools/deploy/images.py build-app "$COCHELPER_REPOSITORY" --revision "$(git rev-parse HEAD)"
-python3 -B tools/deploy/images.py push-release "$COCHELPER_REPOSITORY"
+docker login
+python3 -B tools/deploy/images.py push-app "$COCHELPER_REPOSITORY" --visibility public --use-docker-login
 ```
 
-发布时在终端的隐藏提示中输入有读写权限的 Docker Hub 令牌。组织仓库用 `--username 个人用户名`。脚本通过 Docker Hub API 核对仓库名和私有状态，检查两份镜像的平台、构建号、程序内容和实际 ZIP，再依次推送资源、程序提交标签及程序更新标签。也可单独执行 `push-runtime` 或 `push-app`。如果镜像已加载为 `local/cochelper`，可直接运行 `python3 -B tools/deploy/images.py push-release "$COCHELPER_REPOSITORY" --source local/cochelper`。
+也可省略 `--use-docker-login`，按终端隐藏提示输入 Docker Hub 读写令牌。组织仓库另加 `--username 个人用户名`。在令牌模式下，`--visibility public --create-public` 可在仓库不存在时新建公开仓库，已有仓库的可见性保持不变。选择 `--visibility private` 时只允许私有目标。令牌不得写进 Git、命令行或聊天。
 
-如果 Docker 虚拟机无法连接 Docker Hub，而宿主机可以联网，可在宿主机安装 [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) 并给发布命令加上 `--via-crane`。此模式会把验证过的镜像按 ID 暂存为 tar，再通过宿主机上传。请预留约 1 GiB 临时空间。仓库私有性检查和令牌使用方式保持一致。
+**完整运行资源**包含游戏库、美术、数据库和 Android 系统文件。程序的 MIT 许可不覆盖这些第三方文件。请先核对分发权限，参考 [Supercell 粉丝内容政策](https://supercell.com/en/fan-content-policy/) 和 [Android SDK 许可](https://developer.android.com/studio/terms)。未确认时使用上面的本地 ZIP 或本地资源镜像。
+
+在持有已验证 ZIP 的可信机器上，`build-runtime` 默认从源码根目录读取原包，也可使用 `--zip /path/to/file.zip`。构建和安装校验完整 SHA-256。仅在有权再分发时运行对应的发布命令。
+
+```sh
+python3 -B tools/deploy/images.py build-runtime "$COCHELPER_REPOSITORY"
+python3 -B tools/deploy/images.py push-runtime "$COCHELPER_REPOSITORY" --visibility public
+```
+
+若两个镜像都已构建，`push-release` 按资源、程序提交、程序更新标签的顺序发布。公开发布完整资源需显式选择 `--visibility public`。使用已加载的离线镜像时加 `--source local/cochelper`。程序发布不需要读取完整资源。
+
+如果 Docker 虚拟机无法连接 Docker Hub，而宿主机可以联网，可在宿主机安装 [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) 并给发布命令加上 `--via-crane`。此模式会把验证过的镜像按 ID 暂存为 tar，再通过宿主机上传。请预留约 1 GiB 临时空间。仓库可见性检查和令牌使用方式保持一致。
 
 ## 让 master 自动发布程序
 
@@ -65,7 +98,8 @@ python3 -B tools/deploy/images.py push-release "$COCHELPER_REPOSITORY"
 
 | 类型 | 名称 | 值 |
 | --- | --- | --- |
-| Variable | `DOCKERHUB_REPOSITORY` | 私有仓库名，例如 `yourname/cochelper` |
+| Variable | `DOCKERHUB_REPOSITORY` | 仓库名，例如 `dddddongyang/cochelper` |
+| Variable | `DOCKERHUB_VISIBILITY` | 可设为 `public` 或 `private`，默认 `auto` 按实际仓库发布程序 |
 | Variable | `DOCKERHUB_USERNAME` | 组织仓库需要填写实际登录用户，个人仓库默认使用命名空间 |
 | Secret | `DOCKERHUB_TOKEN` | 单独的 Docker Hub 读写令牌 |
 
@@ -81,14 +115,15 @@ python3 -B tools/deploy/images.py push-release "$COCHELPER_REPOSITORY"
 scp tools/deploy/hub_vps.py tools/deploy/cochelper-update.service root@vps:COCHelper-VPS-19.32.18-amd64/
 ```
 
-在 VPS 上进入安装目录，用只读令牌登录。首次接入会拉两个镜像，核对架构、游戏构建号和已有资源，再仅重建 `viewer`。服务切换时会短暂中断。Lucky 继续指向原来的 `127.0.0.1:8795`，保持原有 Host 和 Origin 配置。请保留反代的访问控制，查看器自身没有登录功能。
+在 VPS 上进入安装目录，使用 `--use-installed-runtime` 复用原版 ZIP 和资源卷。首次接入会读取并核验本地文件，仅拉程序和重建 `viewer`。服务切换时会短暂中断。Lucky 继续指向原来的 `127.0.0.1:8795`，保持原有 Host 和 Origin 配置。请保留反代的访问控制，查看器自身没有登录功能。
 
 ```sh
 cd ~/COCHelper-VPS-19.32.18-amd64
-docker login -u yourname
-python3 hub_vps.py migrate --repository yourname/cochelper
+python3 hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime
 python3 hub_vps.py status
 ```
+
+完整资源也从远程仓库读取时，首次接入可省略 `--use-installed-runtime`。资源在不同仓库时改用 `--runtime-repository 账号/仓库名`。仅当仓库私有时需要预先用只读令牌执行 `docker login`。更新器记住首次选定的来源。
 
 确认状态中 `pending` 为 `false`，`health.revision` 对应预期提交并在实际反代地址打开村庄。需要持续检查时，以下示例适用于 root 的默认安装目录和 systemd。其他用户可以先用 `python3 hub_vps.py watch` 在前台运行。请让更新器与登录 Docker 的用户保持一致。
 

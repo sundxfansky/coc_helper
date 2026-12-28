@@ -75,9 +75,9 @@ class Registry(unittest.TestCase):
         with self.assertRaises(ValueError):
             deploy.image_identity(candidate, REPO, "runtime")
 
-    def test_reject_public_or_unknown_repositories_before_login(self):
+    def test_reject_unknown_repositories_before_upload(self):
         expected = {"namespace": "developer", "name": "cochelper", "is_private": True}
-        for response in ({}, {**expected, "is_private": False}, {**expected, "is_private": "true"},
+        for response in (None, {}, {**expected, "is_private": 0}, {**expected, "is_private": "true"},
                          {**expected, "namespace": "stranger"}, {**expected, "name": "different"}):
             with patch.object(images, "hub_request", side_effect=[{"access_token": "jwt"}, response]), \
                     patch.dict(os.environ, DOCKERHUB_TOKEN="test-only"), \
@@ -86,7 +86,7 @@ class Registry(unittest.TestCase):
                 images.publish(REPO, "app", "developer")
             run.assert_not_called()
         with patch.object(images, "hub_request", side_effect=[{"access_token": "jwt"}, expected]):
-            images.require_private(REPO, "developer", "test-only")
+            self.assertEqual(images.repository_visibility(REPO, "developer", "test-only"), "private")
 
     def test_pins_digest_only_from_expected_repository(self):
         self.assertEqual(deploy.image_identity(metadata(), REPO, "app")["image"], DIGEST)
@@ -97,6 +97,75 @@ class Registry(unittest.TestCase):
                 deploy.check_repo(invalid)
         with self.assertRaises(ValueError):
             deploy.image_identity(metadata(), "other/repo", "app")
+
+    def test_public_app_only_auto_and_explicit_full_release(self):
+        public = {"namespace": "developer", "name": "cochelper", "is_private": False}
+        for role, visibility, expected in (
+            ("app", "auto", ["app-" + SHA, deploy.APP]),
+            ("release", "public", [deploy.RESOURCES, "app-" + SHA, deploy.APP]),
+            ("runtime", "public", [deploy.RESOURCES]),
+        ):
+            def inspect(args):
+                name = "runtime" if args[-1].endswith(deploy.RESOURCES) else "app"
+                return json.dumps([dict(metadata(name), Id=name)])
+
+            with self.subTest(role=role), patch.dict(os.environ, DOCKERHUB_TOKEN="test", DOCKER_HOST="fake"), \
+                    patch.object(images, "hub_request", side_effect=[{"access_token": "jwt"}, public]), \
+                    patch.object(images.subprocess, "check_output", side_effect=inspect) as lookups, \
+                    patch.object(images, "check_content"), patch.object(images.subprocess, "run") as run:
+                images.publish(REPO, role, "developer", visibility=visibility)
+            self.assertEqual([c.args[0][2] for c in run.call_args_list if c.args[0][1] == "push"],
+                             [REPO + ":" + t for t in expected])
+            if role == "app":
+                lookups.assert_called_once_with(["docker", "image", "inspect", REPO + ":" + deploy.APP])
+
+    def test_unexpected_public_payload_or_visibility_change_stops_all_pushes(self):
+        for role, expected, private in (("runtime", "auto", False), ("app", "private", False),
+                                        ("runtime", "public", True), ("app", "public", True)):
+            details = {"namespace": "developer", "name": "cochelper", "is_private": private}
+            with self.subTest(role=role), patch.dict(os.environ, DOCKERHUB_TOKEN="test"), \
+                    patch.object(images, "hub_request", side_effect=[{"access_token": "jwt"}, details]) as api, \
+                    patch.object(images.subprocess, "check_output", return_value=json.dumps([metadata(role)])), \
+                    patch.object(images.subprocess, "run") as run, self.assertRaises(ValueError):
+                images.publish(REPO, role, "developer", visibility=expected, create_public=expected == "public")
+            self.assertEqual(api.call_count, 2)
+            run.assert_not_called()
+
+    def test_create_public_only_on_explicit_404_and_verify_the_result(self):
+        public = {"namespace": "developer", "name": "cochelper", "is_private": False}
+        path = "namespaces/developer/repositories/cochelper"
+        with patch.object(images, "hub_request", side_effect=[{"access_token": "jwt"},
+                          images.HubError(404, path), {"created": True}, public]) as api:
+            self.assertEqual(images.repository_visibility(REPO, "developer", "test", create_public=True), "public")
+            self.assertEqual([c.args[0] for c in api.call_args_list],
+                             ["auth/token", path, "namespaces/developer/repositories", path])
+            body = json.loads(api.call_args_list[2].kwargs["data"])
+            self.assertFalse(body["is_private"])
+            self.assertEqual(body["namespace"] + "/" + body["name"], REPO)
+        for status, create in [(404, False), (403, True), (429, True), (500, True)]:
+            with patch.object(images, "hub_request", side_effect=[{"access_token": "jwt"},
+                              images.HubError(status, path)]) as api, self.assertRaises(images.HubError):
+                images.repository_visibility(REPO, "developer", "test", create_public=create)
+            self.assertEqual(api.call_count, 2)
+        with self.assertRaisesRegex(ValueError, "requires"):
+            images.publish(REPO, "app", "developer", create_public=True)
+
+    def test_existing_docker_session_only_uses_anonymous_metadata_for_public_target(self):
+        public = {"namespace": "developer", "name": "cochelper", "is_private": False}
+        with patch.dict(os.environ, DOCKER_CONFIG="/fixture", DOCKERHUB_TOKEN="unused"), \
+                patch.object(images, "getpass") as prompt, patch.object(images, "check_content"), \
+                patch.object(images, "hub_request", return_value=public) as api, \
+                patch.object(images.subprocess, "check_output", return_value=json.dumps([dict(metadata(), Id="app")])), \
+                patch.object(images.subprocess, "run") as run:
+            images.publish(REPO, "app", "developer", visibility="public", use_docker_login=True)
+            api.assert_called_once_with("namespaces/developer/repositories/cochelper", headers={})
+            prompt.assert_not_called()
+            self.assertEqual(run.call_args.kwargs["env"]["DOCKER_CONFIG"], "/fixture")
+            self.assertNotIn("DOCKERHUB_TOKEN", run.call_args.kwargs["env"])
+        for visibility, create in (("auto", False), ("private", False), ("public", True)):
+            with self.assertRaisesRegex(ValueError, "existing repository"):
+                images.publish(REPO, "app", "developer", use_docker_login=True,
+                               visibility=visibility, create_public=create)
 
     def test_private_publisher_checks_image_by_id_and_drops_credentials(self):
         image = dict(metadata(), Id="sha256:" + "b" * 64)
@@ -117,11 +186,11 @@ class Registry(unittest.TestCase):
             calls.append(args)
 
         with patch.dict(os.environ, DOCKERHUB_TOKEN=secret, DOCKER_HOST="unix:///fake.sock"), \
-                patch.object(images, "require_private") as private, \
+                patch.object(images, "repository_visibility", return_value="private") as private, \
                 patch.object(images.subprocess, "check_output", return_value=json.dumps([image])), \
                 patch.object(images.subprocess, "run", side_effect=docker):
             images.publish(REPO, "app", "developer")
-            private.assert_called_once_with(REPO, "developer", secret)
+            private.assert_called_once_with(REPO, "developer", secret, create_public=False)
         self.assertIn(image["Id"], calls[0])
         self.assertEqual([args[2] for args in calls if args[1] == "push"],
                          [REPO + ":app-" + SHA, REPO + ":" + deploy.APP])
@@ -130,7 +199,7 @@ class Registry(unittest.TestCase):
 
     def test_bad_runtime_archive_cannot_be_published_with_good_labels(self):
         image = dict(metadata("runtime"), Id="sha256:" + "c" * 64)
-        with patch.dict(os.environ, DOCKERHUB_TOKEN="test"), patch.object(images, "require_private"), \
+        with patch.dict(os.environ, DOCKERHUB_TOKEN="test"), patch.object(images, "repository_visibility", return_value="private"), \
                 patch.object(images.subprocess, "check_output",
                              side_effect=[json.dumps([image]), "incorrect  /input.zip\n"]) as commands, \
                 patch.object(images.subprocess, "run") as run, self.assertRaisesRegex(ValueError, "archive inside"):
@@ -142,7 +211,7 @@ class Registry(unittest.TestCase):
         runtime = dict(metadata("runtime"), Id="runtime-id")
         app = dict(metadata(), Id="app-id")
         with patch.dict(os.environ, DOCKERHUB_TOKEN="test", DOCKER_HOST="unix:///fake.sock"), \
-                patch.object(images, "require_private") as private, \
+                patch.object(images, "repository_visibility", return_value="private") as private, \
                 patch.object(images.subprocess, "check_output", side_effect=[json.dumps([runtime]), json.dumps([app])]) as inspect, \
                 patch.object(images, "check_content") as verify, patch.object(images.subprocess, "run") as run:
             images.publish(REPO, "release", "developer", source="local/cochelper")
@@ -191,7 +260,7 @@ class Registry(unittest.TestCase):
                 raise OSError("simulated outage")
 
         with patch.dict(os.environ, DOCKERHUB_TOKEN="test", DOCKER_HOST="unix:///fake.sock"), \
-                patch.object(images, "require_private"), patch.object(images.shutil, "which", return_value="/usr/bin/crane"), \
+                patch.object(images, "repository_visibility", return_value="private"), patch.object(images.shutil, "which", return_value="/usr/bin/crane"), \
                 patch.object(images, "check_content"), \
                 patch.object(images.subprocess, "check_output", return_value=json.dumps([image])), \
                 patch.object(images.subprocess, "run", side_effect=capture), self.assertRaisesRegex(OSError, "simulated"):
@@ -274,3 +343,37 @@ class Registry(unittest.TestCase):
                 deploy.transaction("update")
                 self.assertEqual(pull.call_count, len(responses) - 1)
                 change.assert_not_called()
+
+    def test_first_migration_can_keep_offline_runtime_or_use_a_separate_repository(self):
+        for source in (deploy.INSTALLED, "developer/resources", REPO):
+            with installation(), patch.object(deploy, "check_project"), patch.object(deploy, "health", return_value={}), \
+                    patch.object(deploy, "switch"), patch.object(deploy, "verify_volume") as verify, \
+                    patch.object(deploy, "pull", side_effect=[dict(TARGET), "resource-image"]) as pull, \
+                    patch("builtins.print"):
+                deploy.transaction("migrate", REPO, source)
+                saved = json.loads(deploy.STATE.read_text())
+                self.assertEqual(saved["runtime_source"], source)
+                expected = [call(REPO, "app")]
+                if source == deploy.INSTALLED:
+                    verify.assert_called_once_with(source)
+                    self.assertNotIn("prepare:", saved["current"]["overlay"])
+                else:
+                    expected.append(call(source, "runtime"))
+                    verify.assert_called_once_with("resource-image")
+                    self.assertIn("image: resource-image", saved["current"]["overlay"])
+                self.assertEqual(pull.call_args_list, expected)
+                with self.assertRaisesRegex(ValueError, "runtime source"):
+                    deploy.transaction("migrate", REPO, "different/resources")
+
+    def test_offline_adoption_rejects_wrong_zip_and_mounts_both_inputs_read_only(self):
+        with installation(), patch.object(deploy, "run") as run:
+            deploy.LOCAL_ZIP.write_bytes(b"invalid")
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                deploy.verify_volume(deploy.INSTALLED)
+            self.assertEqual(run.call_count, 1)
+            with patch.object(deploy, "ARCHIVE", deploy.checksum("invalid")):
+                deploy.verify_volume(deploy.INSTALLED)
+            command = run.call_args.args
+            self.assertEqual(command[command.index("--pull") + 1], "never")
+            self.assertIn("cochelper-viewer:19.32.18", command)
+            self.assertEqual(len([a for a in command if a.endswith(",readonly")]), 2)

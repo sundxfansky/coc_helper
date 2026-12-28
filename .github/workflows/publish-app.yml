@@ -36,6 +36,9 @@ jobs:
           python -B -m unittest discover -s tools/village-viewer
           node --test tools/village-viewer/test-*.mjs
           COCHELPER_REPOSITORY="$REPOSITORY" docker compose -f compose.hub.yaml config -q
+          COCHELPER_REPOSITORY="$REPOSITORY" docker compose -f compose.hub.yaml -f compose.zip.yaml config -q
+          COCHELPER_REPOSITORY="$REPOSITORY" COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never \
+            docker compose -f compose.hub.yaml -f compose.dev.yaml config -q
       - name: Build the program without the private payload
         run: |
           python -B tools/deploy/images.py build-app "$REPOSITORY" --revision "$GITHUB_SHA"
@@ -46,6 +49,7 @@ jobs:
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          VISIBILITY: ${{ vars.DOCKERHUB_VISIBILITY || 'auto' }}
         run: |
           test -n "$DOCKERHUB_TOKEN" || { echo "Missing DOCKERHUB_TOKEN secret"; exit 1; }
-          python -B tools/deploy/images.py push-app "$REPOSITORY"
+          python -B tools/deploy/images.py push-app "$REPOSITORY" --visibility "$VISIBILITY"

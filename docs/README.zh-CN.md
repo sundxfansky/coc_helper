@@ -6,19 +6,18 @@ COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Li
 
 ## 用两个 Docker 镜像启动和开发
 
-拿到私有 Docker Hub 仓库的读取权限后，下载 [compose.hub.yaml](../compose.hub.yaml)，在同一目录执行下面的命令。将 `yourname/cochelper` 换成实际仓库名，登录时用自己的账号。Docker 需支持运行 `linux/amd64` 镜像。
+将 [compose.hub.yaml](../compose.hub.yaml) 和 [compose.zip.yaml](../compose.zip.yaml) 放在原始 `COCHelper-Runtime-19.32.18.zip` 旁。公开的[程序镜像](https://hub.docker.com/r/dddddongyang/cochelper)可以免登录拉取。Docker 需支持 `linux/amd64`。
 
 ```sh
-docker login -u yourname
-export COCHELPER_REPOSITORY=yourname/cochelper
-docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
+export COCHELPER_REPOSITORY=dddddongyang/cochelper
+docker compose -f compose.hub.yaml -f compose.zip.yaml up -d --wait --wait-timeout 300
 ```
 
-打开[村庄](http://127.0.0.1:8795/?lang=zh-CN)。已有本地服务占用 8795 时，启动前先运行 `export COCHELPER_PORT=18795`，访问对应端口。资源镜像 `runtime-19.32.18-40f9ae7c7bb4` 校验、初始化资源卷后退出。程序镜像 `app-19.32.18` 只读挂载该卷，配兵单独保存在数据卷中。
+已有离线资源镜像时，运行 `docker load -i runtime-19.32.18-40f9ae7c7bb4.tar.gz`，设置 `export COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never`，去掉上面的 `-f compose.zip.yaml` 即可。仓库同时提供匹配的资源标签时也可去掉这项。私有仓库先用 `docker login` 登录。详见[发布和升级指南](docker-hub.md)。
 
-在源码目录用 `docker compose -f compose.hub.yaml -f compose.dev.yaml up -d --wait --wait-timeout 300` 挂载本地代码。前端改完刷新页面，Python 改完重启 `viewer`。Mac 也可以只拉资源镜像，执行 `python3 tools/deploy/images.py export-runtime "$COCHELPER_REPOSITORY"`，校验后交给「一键部署」使用。导出不会覆盖旧 ZIP。
+打开[村庄](http://127.0.0.1:8795/?lang=zh-CN)。端口占用时可在启动前设置 `export COCHELPER_PORT=18795`，再访问对应端口。导入器校验资源卷后退出，程序只读挂载，配兵保存在独立卷。开发时在源码目录把 `-f compose.dev.yaml` 加在其他 Compose 文件后面，前端改完刷新，Python 改完重启 `viewer`。
 
-按[发布和升级指南](docker-hub.md)配置私有仓库与令牌后，推送到 `master` 会测试并发布程序。资源单独在可信机器上发布。已有 VPS 可开启每 10 分钟检查一次的自动更新，支持本地回退，沿用原来的网关和反代。
+配置仓库和令牌后，推送到 `master` 只测试和发布程序。完整资源须按授权范围单独分发。已有 VPS 可用 `python3 hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime` 复用原始 ZIP、资源卷和网关。
 
 ## 在自己的 VPS 上用 Docker 部署
 

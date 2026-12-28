@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage the existing private COCHelper Compose installation from its Linux host."""
+"""Update a COCHelper Compose installation from a public or private registry."""
 
 import argparse
 import fcntl
@@ -17,6 +17,8 @@ from urllib.request import ProxyHandler, build_opener
 APP = "app-19.32.18"
 RESOURCES = "runtime-19.32.18-40f9ae7c7bb4"
 ARCHIVE = "40f9ae7c7bb4d096ac32e9d424cd0bf065f1f604a840bab922b27087cc9ad0fd"
+LOCAL_ZIP = Path("COCHelper-Runtime-19.32.18.zip")
+INSTALLED = "installed"
 BASE = Path("compose.yaml")
 OVERLAY = Path("compose.override.yaml")
 STATE = Path(".cochelper-hub.json")
@@ -124,23 +126,38 @@ def retire(release, state):
 def verify_volume(resources):
     # Adoption must never write to the currently mounted data volume.
     run("docker", "volume", "inspect", "cochelper_runtime")
-    run("docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64",
+    command = [resources]
+    if resources == INSTALLED:
+        require(LOCAL_ZIP.is_file() and not LOCAL_ZIP.is_symlink(), f"Missing original {LOCAL_ZIP}")
+        digest = hashlib.sha256()
+        with LOCAL_ZIP.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+        require(digest.hexdigest() == ARCHIVE, "Original runtime ZIP digest mismatch")
+        # The offline installer already knows how to verify this specific volume.
+        # Use the ZIP owner's uid so no additional capabilities are needed.
+        owner = LOCAL_ZIP.stat()
+        command = ["--user", f"{owner.st_uid}:{owner.st_gid}",
+                   "--mount", f"type=bind,src={LOCAL_ZIP.absolute()},dst=/input.zip,readonly",
+                   "cochelper-viewer:19.32.18", "python", "tools/deploy/vps_runtime.py", "install"]
+    run("docker", "run", "--pull", "never", "--rm", "--network", "none", "--platform", "linux/amd64",
         "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
         "--mount", "type=volume,src=cochelper_runtime,dst=/data/local/tmp,readonly",
-        resources, timeout=300)
+        *command, timeout=300)
 
 
 def overlay(app, resources):
     # The original gateway and both named volumes keep their project identity.
-    return f"""# Managed by hub_vps.py. Keep the offline compose.yaml unchanged.
-services:
-  prepare:
+    prepare = "" if resources == INSTALLED else f"""  prepare:
     image: {resources}
     cap_add: !reset []
     command: ["python", "tools/deploy/vps_runtime.py", "install", "--pinned"]
     volumes: !override
       - runtime:/data/local/tmp
-  viewer:
+"""
+    return f"""# Managed by hub_vps.py. Keep the offline compose.yaml unchanged.
+services:
+{prepare}  viewer:
     image: {app}
     build: !reset null
 """
@@ -237,16 +254,21 @@ def check_project():
             "The gateway belongs to a different directory")
 
 
-def transaction(action, repo=None):
+def transaction(action, repo=None, runtime_source=None):
     check_project()
     saved = read(STATE)
     require(saved or action == "migrate", "Run migrate once before enabling updates")
     state = json.loads(saved) if saved else first_state(repo)
     repository = check_repo(state["repository"])
     require(not repo or repo == repository, "Refusing a repository change")
+    source = state.get("runtime_source", repository) if saved else (runtime_source or repository)
+    if source != INSTALLED:
+        check_repo(source)
+    require(not runtime_source or runtime_source == source, "Refusing a runtime source change")
+    state["runtime_source"] = source
     current = state["current"]
     if action == "status":
-        print(json.dumps({"repository": repository, "image": current.get("image"),
+        print(json.dumps({"repository": repository, "runtime_source": source, "image": current.get("image"),
                           "pending": "pending" in state, "blocked": state.get("blocked"),
                           "health": health()}, ensure_ascii=False))
         return
@@ -280,7 +302,7 @@ def transaction(action, repo=None):
         print("Skipped previously failed or rolled-back digest", target["image"], flush=True)
         return
     if not state.get("resources"):
-        resources = pull(repository, "runtime")
+        resources = INSTALLED if source == INSTALLED else pull(source, "runtime")
         verify_volume(resources)
         state["resources"] = resources
     target["overlay"] = overlay(target["image"], state["resources"])
@@ -294,7 +316,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("migrate", "status", "update", "retry", "rollback", "watch"))
     parser.add_argument("--directory", type=Path, default=Path.cwd())
-    parser.add_argument("--repository", help="Private Docker Hub namespace/repository for initial migration")
+    parser.add_argument("--repository", help="Docker Hub namespace/repository for initial migration")
+    runtime = parser.add_mutually_exclusive_group()
+    runtime.add_argument("--runtime-repository", dest="runtime_source", help="Separate repository for resources")
+    runtime.add_argument("--use-installed-runtime", dest="runtime_source", action="store_const", const=INSTALLED,
+                         help="Validate the original offline ZIP and volume without a resource pull")
     args = parser.parse_args()
     os.umask(0o077)
     os.chdir(args.directory)
@@ -305,7 +331,7 @@ def main():
         try:
             with BASE.open() as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                transaction("update" if watching else args.action, args.repository)
+                transaction("update" if watching else args.action, args.repository, args.runtime_source)
         except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
             if not watching:
                 raise SystemExit(str(error))

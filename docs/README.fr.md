@@ -16,19 +16,18 @@ Les lanceurs réutilisent le serveur uniquement si la version du jeu correspond 
 
 ## Utiliser les deux images Docker en local
 
-Avec un accès en lecture au dépôt privé Docker Hub, télécharge [compose.hub.yaml](../compose.hub.yaml) et exécute ces commandes dans son dossier. Remplace `yourname/cochelper` par le nom du dépôt. Docker doit pouvoir exécuter des images `linux/amd64`.
+Place [compose.hub.yaml](../compose.hub.yaml) et [compose.zip.yaml](../compose.zip.yaml) à côté de ton archive vérifiée `COCHelper-Runtime-19.32.18.zip`. Tu peux télécharger [l’image publique du programme](https://hub.docker.com/r/dddddongyang/cochelper) sans te connecter. Docker doit prendre en charge `linux/amd64`.
 
 ```sh
-docker login -u yourname
-export COCHELPER_REPOSITORY=yourname/cochelper
-docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
+export COCHELPER_REPOSITORY=dddddongyang/cochelper
+docker compose -f compose.hub.yaml -f compose.zip.yaml up -d --wait --wait-timeout 300
 ```
 
-Ouvre [le village](http://127.0.0.1:8795/?lang=fr). Si le port 8795 est pris, définis `COCHELPER_PORT=18795` avant le démarrage et ouvre ce port. L’image `runtime-19.32.18-40f9ae7c7bb4` vérifie et initialise le volume de ressources, puis s’arrête. L’image `app-19.32.18` lit les ressources en lecture seule et conserve les armées dans un volume distinct.
+Si tu as déjà l’image hors ligne, exécute `docker load -i runtime-19.32.18-40f9ae7c7bb4.tar.gz`, puis `export COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never` et retire `-f compose.zip.yaml`. Tu peux aussi retirer cette option si ton dépôt propose les ressources correspondantes. Pour un dépôt privé, utilise `docker login`. Voir le [guide de publication](docker-hub.md).
 
-Pour développer depuis les sources, utilise `docker compose -f compose.hub.yaml -f compose.dev.yaml up -d --wait --wait-timeout 300`. Actualise la page après une modification du site et redémarre le service `viewer` pour le code Python. Pour réutiliser les ressources avec l’installeur Mac, télécharge l’image de ressources puis exécute `python3 tools/deploy/images.py export-runtime "$COCHELPER_REPOSITORY"`. La commande vérifie le ZIP et conserve les fichiers existants.
+Ouvre [le village](http://127.0.0.1:8795/?lang=fr). Si le port est occupé, exécute `export COCHELPER_PORT=18795` avant de démarrer. L’importateur vérifie les ressources, puis s’arrête. Le programme lit le volume en lecture seule et conserve les armées séparément. Depuis les sources, ajoute `-f compose.dev.yaml` après les autres fichiers Compose pour monter le code local. Actualise la page pour les changements web et redémarre `viewer` pour Python.
 
-Consulte le [guide de publication](docker-hub.md) pour configurer le dépôt privé et le jeton. Chaque envoi sur `master` teste et publie le programme. Les ressources sont publiées séparément depuis une machine de confiance. Le VPS peut rechercher les mises à jour toutes les dix minutes et restaurer la version précédente en local, sans modifier la passerelle.
+Une fois le dépôt et le jeton configurés, chaque envoi sur `master` teste et publie uniquement le programme. Respecte les autorisations de redistribution des ressources. Sur un VPS déjà installé, `python3 hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime` conserve le ZIP, le volume vérifié et la passerelle.
 
 ## Déploiement privé sur un VPS avec Docker
 
