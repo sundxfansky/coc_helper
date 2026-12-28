@@ -35,6 +35,8 @@ jobs:
           python -B -m unittest discover -s tools/clash-replay/tests -p test_intl_runtime.py
           python -B -m unittest discover -s tools/village-viewer
           node --test tools/village-viewer/test-*.mjs
+          docker compose -f compose.hub.yaml config --images | sort > "$RUNNER_TEMP/cochelper-images"
+          printf '%s\n' dddddongyang/cochelper:app-19.32.18 dddddongyang/cochelper:runtime-19.32.18-40f9ae7c7bb4 | diff -u - "$RUNNER_TEMP/cochelper-images"
           COCHELPER_REPOSITORY="$REPOSITORY" docker compose -f compose.hub.yaml config -q
           COCHELPER_REPOSITORY="$REPOSITORY" docker compose -f compose.hub.yaml -f compose.zip.yaml config -q
           COCHELPER_REPOSITORY="$REPOSITORY" COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never \

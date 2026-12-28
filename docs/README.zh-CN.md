@@ -6,14 +6,13 @@ COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Li
 
 ## 用两个 Docker 镜像启动和开发
 
-将 [compose.hub.yaml](../compose.hub.yaml) 和 [compose.zip.yaml](../compose.zip.yaml) 放在原始 `COCHelper-Runtime-19.32.18.zip` 旁。公开的[程序镜像](https://hub.docker.com/r/dddddongyang/cochelper)可以免登录拉取。Docker 需支持 `linux/amd64`。
+在空目录下载 [compose.hub.yaml](../compose.hub.yaml)，或直接使用本分支根目录的文件。Docker Compose 会从 [Docker Hub](https://hub.docker.com/r/dddddongyang/cochelper/tags) 匿名拉取程序和运行资源。需要支持 `linux/amd64` 的 Docker 环境，无需另备 APK 或 ZIP。
 
 ```sh
-export COCHELPER_REPOSITORY=dddddongyang/cochelper
-docker compose -f compose.hub.yaml -f compose.zip.yaml up -d --wait --wait-timeout 300
+docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 ```
 
-已有离线资源镜像时，运行 `docker load -i runtime-19.32.18-40f9ae7c7bb4.tar.gz`，设置 `export COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never`，去掉上面的 `-f compose.zip.yaml` 即可。仓库同时提供匹配的资源标签时也可去掉这项。私有仓库先用 `docker login` 登录。详见[发布和升级指南](docker-hub.md)。
+已有原始 `COCHelper-Runtime-19.32.18.zip` 时，把它和 [compose.zip.yaml](../compose.zip.yaml) 放在配置文件旁，在 `up` 前加 `-f compose.zip.yaml` 就可复用。使用离线镜像、切换仓库和更新程序的步骤见[发布和升级指南](docker-hub.md)。
 
 打开[村庄](http://127.0.0.1:8795/?lang=zh-CN)。端口占用时可在启动前设置 `export COCHELPER_PORT=18795`，再访问对应端口。导入器校验资源卷后退出，程序只读挂载，配兵保存在独立卷。开发时在源码目录把 `-f compose.dev.yaml` 加在其他 Compose 文件后面，前端改完刷新，Python 改完重启 `viewer`。
 

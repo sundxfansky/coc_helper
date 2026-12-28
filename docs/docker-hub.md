@@ -1,6 +1,6 @@
 # 两个 Docker 镜像的发布和升级
 
-适用于国际服 19.32.18，构建 190032019。[dddddongyang/cochelper](https://hub.docker.com/r/dddddongyang/cochelper) 是程序的公开仓库，拉取程序无需登录。完整游戏资源与程序独立管理。下表列出各类标签的用途，实际已发布版本请看[标签页](https://hub.docker.com/r/dddddongyang/cochelper/tags)。
+适用于国际服 19.32.18，构建 190032019。[dddddongyang/cochelper](https://hub.docker.com/r/dddddongyang/cochelper) 提供程序和运行资源两份公开镜像，均可免登录拉取。完整游戏资源与程序独立管理。下表列出各类标签的用途，实际已发布版本请看[标签页](https://hub.docker.com/r/dddddongyang/cochelper/tags)。
 
 | 标签 | 用途 | 什么时候更新 |
 | --- | --- | --- |
@@ -11,6 +11,14 @@
 ## 立即运行和本地开发
 
 准备 Docker 和支持 `linux/amd64` 的 Compose 环境。Apple Silicon 需要 x86-64 模拟。程序和资源有三种搭配方式。
+
+**首次启动**。只需下载 [compose.hub.yaml](../compose.hub.yaml) 或使用 `master` 根目录下的同名文件。在空目录运行以下命令即可下载配置和两个公开镜像。已有配置时跳过第一行。
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/sundxfansky/coc_helper/master/compose.hub.yaml
+docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
+docker compose -f compose.hub.yaml ps -a
+```
 
 **本地已有原始 ZIP**。将 [compose.hub.yaml](../compose.hub.yaml) 和 [compose.zip.yaml](../compose.zip.yaml) 放在 `COCHelper-Runtime-19.32.18.zip` 旁。导入器使用与查看器相同的程序镜像，只读挂载 ZIP 并核对 SHA-256。也可用 `COCHELPER_RUNTIME_ZIP` 指定文件路径。
 
@@ -29,14 +37,9 @@ export COCHELPER_RUNTIME_PULL_POLICY=never
 docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 ```
 
-**远程仓库同时提供程序和完整资源**。只有在实际存在匹配的资源标签时才使用此方式。私有镜像请先用自己的账号执行 `docker login`。若两者属于不同仓库，另外设置 `COCHELPER_RUNTIME_REPOSITORY`。从上一种模式切换时先执行 `unset COCHELPER_RUNTIME_PULL_POLICY COCHELPER_RUNTIME_REPOSITORY`。
+要切换仓库可设置 `COCHELPER_REPOSITORY=账号/仓库名` 并导出。程序和资源分开托管时另设 `COCHELPER_RUNTIME_REPOSITORY`。私有仓库先用 `docker login` 登录。从离线模式切回公开仓库时，执行 `unset COCHELPER_RUNTIME_PULL_POLICY COCHELPER_RUNTIME_REPOSITORY COCHELPER_REPOSITORY`。
 
-```sh
-export COCHELPER_REPOSITORY=yourname/cochelper
-docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
-```
-
-以下命令以远程双镜像为例。ZIP 模式请在所有命令的 `-f compose.hub.yaml` 后保留 `-f compose.zip.yaml`。离线镜像模式请保留环境变量。
+下列命令默认使用两个公开镜像。ZIP 模式请在所有命令的 `-f compose.hub.yaml` 后保留 `-f compose.zip.yaml`。离线镜像模式请保留环境变量。
 
 访问 [http://127.0.0.1:8795](http://127.0.0.1:8795/?lang=zh-CN)。端口已占用时，在启动前设置 `export COCHELPER_PORT=18795` 并使用对应端口。两套环境并行时，另加 `-p cochelper-dev`，后续命令使用相同的项目名。启动时 `prepare` 校验 ZIP，首次导入到专用卷，完成后显示 `Exited (0)`。程序 `viewer` 应为 `healthy`，资源卷只读，配兵卷单独持久化。浏览器中的阵型和回放请另行导出。停服用 `docker compose -f compose.hub.yaml down`，保留卷时不要加 `-v`。
 
@@ -57,7 +60,7 @@ docker compose -f compose.hub.yaml up -d --no-deps --wait --wait-timeout 300 vie
 **要沿用 Mac 一键部署**，仅需拉取资源镜像。下面的命令从停止状态的容器复制 ZIP，校验完整 SHA-256 后写入仓库根目录，遇到同名文件会停止。再双击 `一键部署.command`。自编译原生适配层仍需 NDK。
 
 ```sh
-runtime_repo="${COCHELPER_RUNTIME_REPOSITORY:-$COCHELPER_REPOSITORY}"
+runtime_repo="${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:-dddddongyang/cochelper}}"
 if [ "${COCHELPER_RUNTIME_PULL_POLICY:-missing}" != never ]; then
   docker pull --platform linux/amd64 "$runtime_repo:runtime-19.32.18-40f9ae7c7bb4"
 fi

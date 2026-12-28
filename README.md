@@ -16,14 +16,13 @@ The launchers reuse a running server only if its game build matches and it suppo
 
 ## Use the two Docker images locally
 
-Download [compose.hub.yaml](compose.hub.yaml) and [compose.zip.yaml](compose.zip.yaml) to the directory containing your verified `COCHelper-Runtime-19.32.18.zip`. The public [program image](https://hub.docker.com/r/dddddongyang/cochelper) can be pulled without signing in. Docker must support `linux/amd64`.
+Download [compose.hub.yaml](compose.hub.yaml) to an empty directory or use it from this branch. Docker Compose pulls the [public app and runtime images](https://hub.docker.com/r/dddddongyang/cochelper/tags) for `linux/amd64`. You can start without an account, a local APK or a ZIP.
 
 ```sh
-export COCHELPER_REPOSITORY=dddddongyang/cochelper
-docker compose -f compose.hub.yaml -f compose.zip.yaml up -d --wait --wait-timeout 300
+docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 ```
 
-Already have the runtime image from the offline package? Run `docker load -i runtime-19.32.18-40f9ae7c7bb4.tar.gz`, set `export COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never` and omit `-f compose.zip.yaml`. You can also omit the ZIP overlay when your registry provides the matching runtime tag. Authenticate with `docker login` for private images. See the [publishing guide](docs/docker-hub.md).
+To reuse a verified `COCHelper-Runtime-19.32.18.zip`, place it next to the configuration and add `-f compose.zip.yaml` before `up` using the [ZIP overlay](compose.zip.yaml). The [publishing guide](docs/docker-hub.md) also covers locally loaded runtime images, mirrors and updates.
 
 Open [the viewer](http://127.0.0.1:8795/?lang=en). If needed, set `export COCHELPER_PORT=18795` before starting. The importer exits after verifying the volume. The application mounts it read-only. Armies have a separate volume. Add `-f compose.dev.yaml` after the other Compose files in a source checkout to mount your local code. Refresh for web changes and restart the viewer for Python changes.
 

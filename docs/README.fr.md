@@ -16,14 +16,13 @@ Les lanceurs réutilisent le serveur uniquement si la version du jeu correspond 
 
 ## Utiliser les deux images Docker en local
 
-Place [compose.hub.yaml](../compose.hub.yaml) et [compose.zip.yaml](../compose.zip.yaml) à côté de ton archive vérifiée `COCHelper-Runtime-19.32.18.zip`. Tu peux télécharger [l’image publique du programme](https://hub.docker.com/r/dddddongyang/cochelper) sans te connecter. Docker doit prendre en charge `linux/amd64`.
+Télécharge [compose.hub.yaml](../compose.hub.yaml) dans un dossier vide ou utilise le fichier de cette branche. Docker Compose récupère [les deux images publiques](https://hub.docker.com/r/dddddongyang/cochelper/tags) du programme et des ressources. Il suffit d’un environnement Docker compatible `linux/amd64`. Aucun compte, APK ou ZIP local n’est nécessaire.
 
 ```sh
-export COCHELPER_REPOSITORY=dddddongyang/cochelper
-docker compose -f compose.hub.yaml -f compose.zip.yaml up -d --wait --wait-timeout 300
+docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 ```
 
-Si tu as déjà l’image hors ligne, exécute `docker load -i runtime-19.32.18-40f9ae7c7bb4.tar.gz`, puis `export COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never` et retire `-f compose.zip.yaml`. Tu peux aussi retirer cette option si ton dépôt propose les ressources correspondantes. Pour un dépôt privé, utilise `docker login`. Voir le [guide de publication](docker-hub.md).
+Si tu as déjà l’archive vérifiée `COCHelper-Runtime-19.32.18.zip`, place-la à côté du fichier de configuration avec [compose.zip.yaml](../compose.zip.yaml), puis ajoute `-f compose.zip.yaml` avant `up`. Le [guide de publication](docker-hub.md) explique comment utiliser une image locale, changer de dépôt et mettre à jour le programme.
 
 Ouvre [le village](http://127.0.0.1:8795/?lang=fr). Si le port est occupé, exécute `export COCHELPER_PORT=18795` avant de démarrer. L’importateur vérifie les ressources, puis s’arrête. Le programme lit le volume en lecture seule et conserve les armées séparément. Depuis les sources, ajoute `-f compose.dev.yaml` après les autres fichiers Compose pour monter le code local. Actualise la page pour les changements web et redémarre `viewer` pour Python.
 

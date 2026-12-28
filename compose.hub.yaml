@@ -1,4 +1,5 @@
-# Both images can share a public or private repository. Local runtime images also work.
+# Run directly with docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300.
+# Override COCHELPER_REPOSITORY to use a mirror or a local pair of images.
 name: cochelper-local
 
 x-common: &common
@@ -13,14 +14,14 @@ x-common: &common
 services:
   prepare:
     <<: *common
-    image: ${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:?Set COCHELPER_REPOSITORY to namespace/repository}}:runtime-19.32.18-40f9ae7c7bb4
+    image: ${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:-dddddongyang/cochelper}}:runtime-19.32.18-40f9ae7c7bb4
     pull_policy: ${COCHELPER_RUNTIME_PULL_POLICY:-missing}
     network_mode: none
     volumes:
       - runtime:/data/local/tmp
   viewer:
     <<: *common
-    image: ${COCHELPER_REPOSITORY:?Set COCHELPER_REPOSITORY to namespace/repository}:${COCHELPER_APP_TAG:-app-19.32.18}
+    image: ${COCHELPER_REPOSITORY:-dddddongyang/cochelper}:${COCHELPER_APP_TAG:-app-19.32.18}
     init: true
     restart: unless-stopped
     depends_on:
