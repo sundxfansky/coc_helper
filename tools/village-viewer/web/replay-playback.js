@@ -1,5 +1,17 @@
 import { withActorVisuals } from "./battle-actors.js";
 
+// Compare the order itself, excluding any outcome and display metadata.
+export function firstOrderChange(a,b) {
+  for (let index=0; index<Math.max(a.length,b.length); index++) {
+    const x=a[index], y=b[index];
+    if (x && y && (x.sourceId ?? x.source_id) === (y.sourceId ?? y.source_id) &&
+        ["kind","tick","x","y","count"].every(key=>x[key]===y[key])) continue;
+    const side = !y || (x && x.tick < y.tick) ? 0 : 1;
+    return {index,side,order:side ? y : x};
+  }
+  return null;
+}
+
 const UI_INTERVAL_MS = 250;
 const MARKER_LIFETIME_MS = 650;
 export const beamKey = ([source, target]) => `${source}:${target}`;
@@ -187,6 +199,11 @@ export function replayPlayback(replay, settings, callbacks) {
   }
 
   return {
+    // The Studio owns the clock. A backward seek rebuilds all incremental
+    // timelines, including the damage deltas, in its renderer.
+    drawAt(tick) {
+      if (!stopped) drawState(tick * tickMs, tick, tick >= result.finalTick);
+    },
     start() { advance(performance.now(), settings.instant); },
     get paused() { return paused; },
     pause() {
@@ -228,6 +245,8 @@ export function replayPlayback(replay, settings, callbacks) {
       if (!paused) schedule(now);
     },
     update(next) { advance(performance.now(), next.instant, next); },
+    get tick() { return elapsed / tickMs; },
+    setPaused(value) { if (value) this.pause(); else this.resume(); },
     finish() { advance(performance.now(), true); },
     stop() { stopped = true; clearTimeout(timer); },
   };

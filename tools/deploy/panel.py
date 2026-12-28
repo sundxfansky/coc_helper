@@ -18,7 +18,8 @@ import time
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 
 import bundle
-from bundle import ROOT, NAME, PORTABLE, BUILT, BINARIES, digest, require
+from bundle import ROOT, NAME, PORTABLE, BUILT, BINARIES, require
+from portable_runtime import verify_binary
 
 PYTHON = ROOT / '.tools/mac-python/bin/python'
 NDK = Path.home() / 'Library/Android/sdk/ndk/28.2.13676358'
@@ -57,7 +58,8 @@ def viewer_ready():
     info = json.loads(fetch('/health'))
     require(info.get('build') == 190032019 and info.get('engine') == 'libg' and info.get('live') is True,
             '8795: incompatible native server')
-    require(b'<html data-native-build="190032019" lang="zh-CN"' in fetch('/?lang=zh-CN'), 'Outdated viewer')
+    require(b'<html data-native-build="190032019" data-layout-links lang="zh-CN"' in fetch('/?lang=zh-CN')
+            and b'<html data-replay-stage lang="zh-CN"' in fetch('/replay-stage?lang=zh-CN'), 'Outdated viewer')
     return info
 
 
@@ -174,8 +176,8 @@ class Deployment:
 
     def bridge(self):
         folder = ROOT / PORTABLE if (ROOT / PORTABLE).is_dir() else ROOT / BUILT
-        for name, expected in BINARIES.items():
-            require(digest(bundle.regular(folder / name)) == expected, f'Unexpected build: {name}')
+        for name in BINARIES:
+            verify_binary(folder / name)
             self.log(f'{name} · SHA-256 ✓')
 
     def pack(self):

@@ -26,12 +26,14 @@ async function main(){
     await page.waitForLoadState('networkidle');
     await page.locator('#view-message').waitFor({state:'hidden'});
     const board=page.locator('#board');
-    const corners=await board.evaluate(el=>{
-      const bar=document.querySelector('.map-toolbar'),footer=document.querySelector('.viewport-footer');
-      const w=el.clientWidth,h=el.clientHeight,top=bar.offsetTop+bar.offsetHeight+4;
-      const bottom=getComputedStyle(footer).getPropertyValue('--side-tools')?h-5:footer.offsetTop-8;
-      const scale=Math.min((w-124)/2400,(bottom-top)/1881),cy=(top+bottom)/2+17.5*scale;
-      return [[.5,(cy-792*scale)/h],[.5+1056*scale/w,cy/h],[.5,(cy+792*scale)/h]];
+    // The build area spans [3,47] on both axes. studioAnchor projects tile centres.
+    const corners=await board.evaluate(async()=>{
+      const {studioAnchor}=await import('/viewer.js');
+      const pin=document.createElement('div');
+      return [[3,3],[47,3],[47,47]].map(([x,y])=>{
+        studioAnchor(pin,x-.5,y-.5);
+        return [parseFloat(pin.style.left)/100,parseFloat(pin.style.top)/100];
+      });
     });
     const buffer=await board.screenshot();
     const canvas=page.locator('#photo-canvas');

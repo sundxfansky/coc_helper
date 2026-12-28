@@ -18,16 +18,16 @@ async function main() {
     await page.goto(base + '/?lang=zh-CN');
     await page.waitForFunction(() => document.querySelector('#layout-select').title.includes('50 × 50'));
 
-    // Pick the station by tile, independent of the height of the troop bar.
-    // This viewport fits the 50 × 50 plan between the map toolbars.
+    // Use the viewer's tile projection so the plan strip and troop bar can resize.
     await page.locator('#composition-units button').first().waitFor();
     await page.locator('#view-plan').click();
-    const point = await page.locator('#board').evaluate(board => {
-      const top = document.querySelector('.map-toolbar').getBoundingClientRect().bottom + 4;
-      const bottom = document.querySelector('.viewport-footer').getBoundingClientRect().top - 8;
+    const point = await page.locator('#board').evaluate(async board => {
+      const {studioAnchor} = await import('/viewer.js');
+      const pin = document.createElement('div');
+      studioAnchor(pin, 24, 28);
       const bounds = board.getBoundingClientRect();
-      const cell = (bottom - top) / 50;
-      return { x: bounds.left + bounds.width / 2 - cell * .5, y: top + cell * 28.5 };
+      return {x:bounds.left + parseFloat(pin.style.left) * bounds.width / 100,
+        y:bounds.top + parseFloat(pin.style.top) * bounds.height / 100};
     });
     await page.mouse.click(point.x, point.y);
     const picker = page.locator('#defense-entity-414');

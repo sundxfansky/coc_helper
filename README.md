@@ -12,7 +12,9 @@ COCHelper lets you edit village layouts and test attacks offline on a Mac or you
 
 Choose **Settings → Language → 简体中文 → Apply** to switch the viewer and both editors to Simplified Chinese. The browser remembers the selection. A `?lang=en`, `?lang=fr` or `?lang=zh-CN` URL overrides it for that page. Changing the language reloads the page; finish an active battle first.
 
-The launchers reuse a running server only if its game build matches and it supports both Simplified Chinese and layout links. If the port is in use, wait for startup to finish. For an outdated COCHelper server, save your work, press **Ctrl+C** in its original terminal and launch again. Refreshing a tab does not update the server.
+After a native battle on 8795, open **Replay Studio** to scrub the timeline, compare two attacks or edit a copy of the orders. The TH19 defensive troop fix requires the updated bridge. Older verified private bundles still run with their original bridge. Rebuild with NDK 28.2.13676358 to use the fix.
+
+The launchers check the build, Simplified Chinese, layout links and updated controls before reusing a server. The native launcher also checks the Replay Studio route. If the port is in use, wait for startup to finish. For an outdated COCHelper server, save your work, press **Ctrl+C** in its original terminal and launch again. Refreshing a tab does not update the server.
 
 ## Use the two Docker images locally
 
@@ -84,8 +86,9 @@ The repository does not include the APK, extracted assets, databases, Python env
   <a href="docs/media/clash-playground-v1-demo.gif"><strong>Full tour (GIF)</strong></a>
   · <a href="docs/media/clash-playground-v1-en.mp4" title="Full tour with sound, 1 min, 21 MB">1080p MP4</a>
   · <a href="#run-locally">Quick start</a>
-  · <a href="docs/README.zh-CN.md">简体中文</a>
+  · <a href="#contributing">Contributing</a>
   · <a href="docs/README.fr.md">Français</a>
+  · <a href="docs/README.zh-CN.md">简体中文</a>
 </p>
 
 Build a base in the **Clash Playground** [village editor](tools/village-viewer/README.md#build-and-test-a-village), test it with a live or planned attack, then watch the [animated replay](tools/village-viewer/README.md#battle-animations) to see where troops broke through. All three modes use the native game engine with the updated 19.32.4 bridge. [Builder Base](tools/village-viewer/README.md#builder-base) and [Clan Capital](tools/village-viewer/README.md#clan-capital) support is experimental.
@@ -94,17 +97,30 @@ Build a base in the **Clash Playground** [village editor](tools/village-viewer/R
 
 ### Offline preview
 
-Use the [preview](tools/village-viewer/README.md#explore-the-villages) to explore the 15 bundled Home Village layouts from Town Hall 7 through 19. It only requires Python 3.11 or later.
+From the repository root, run the preview with Python 3.11 or later. On Windows, replace `python3` with `py -3`.
 
 ```sh
 python3 tools/village-viewer/preview.py
 ```
 
+With the server running, open [TH17 War #132 in isometric view](http://127.0.0.1:8788/?layout=th17-76f4e8ad7e7993e8) or [TH19 Defense #10 in top-down view](http://127.0.0.1:8788/?layout=th19-2f03efe41b696c5f&view=plan). Click a building to inspect it. Bookmark the page to return to the same village and view.
+
+The [preview](tools/village-viewer/README.md#explore-the-villages) uses geometric markers for 15 Home Villages from TH7 to TH19. The [full demo](docs/media/clash-playground-v1-demo.gif) shows combat with optional local artwork.
+
 ### Editors and battles
 
-Follow the [full app setup](tools/village-viewer/README.md#start-the-full-application) for Linux or Windows. Once the local game database is ready, you can start the editors, Builder Base and Clan Capital with `python3 tools/village-viewer/serve.py`.
+1. Choose your [runtime](tools/village-viewer/README.md#start-the-full-application) and check the supported APK version. Use Docker with a local Android system archive on Linux or WSL2, or connect an offline Android x86-64 VM over ADB.
+2. Follow the [engine quickstart](tools/clash-replay/README.md#first-combat) to build the bridge with Android NDK r30 and prepare the game database. The [reference battle](examples/reference-19.32.4/result.json) should give **3 stars, 100% destruction, final tick 1316** on three consecutive runs.
+3. If the preview is running, stop it with `Ctrl+C` to free port 8788.
 
-To simulate a battle, follow the [engine quickstart](tools/clash-replay/README.md#first-combat). It uses the supported APK and Android NDK r30 to compile the bridge locally and verify a reference combat. Start the interface with the prepared runtime.
+**Editors only.** With the database ready, run these commands in the same Python environment.
+
+```sh
+python3 -m pip install jsonschema==4.25.1
+python3 tools/village-viewer/serve.py
+```
+
+**Editors and battles.** Use one of the Linux commands below or follow the [Windows instructions](tools/village-viewer/README.md#android-x86-64-vm). The Linux launcher installs `jsonschema` if needed.
 
 ```sh
 # Linux x86-64 or WSL2 with Docker and a local Android userland archive
@@ -114,7 +130,7 @@ bash tools/village-viewer/run_linux.sh --resident-runtime /path/to/android-api34
 bash tools/village-viewer/run_linux.sh --android-serial emulator-5554
 ```
 
-Open [Clash Playground](http://127.0.0.1:8788/). The offline gallery includes [15 Home Villages](examples/villages/), 15 Builder Bases and 30 Clan Capital layouts across all nine districts. Filter by district and level to find a base. Builder Base and Clan Capital layouts were reconstructed from public images. Terrain, traps, walls and building levels are estimates. The demo uses optional local artwork. Game assets and extracted tables stay on your machine.
+Open [Clash Playground](http://127.0.0.1:8788/). The offline gallery includes [15 Home Villages](examples/villages/), 15 Builder Bases and 30 Clan Capital layouts across all nine districts. Filter by district and level to find a base. Builder Base and Clan Capital layouts were reconstructed from public images. Terrain, traps, walls and building levels are estimates. Game assets and extracted tables stay on your machine.
 
 ## Simulation and replays
 
@@ -129,14 +145,29 @@ This checkout contains the bridge sources and worker executable. The full runtim
 
 | Project | Role |
 | --- | --- |
-| Clash Layout DB | Our catalog holds about 5,000 village layouts, organized by Town Hall level and base type. The 15 villages in Clash Playground come from this collection. |
-| Clash Layout Resolver | Converts a share link into a structured layout. It can also export the opponent’s village as the game loads it for a multiplayer attack, including the actual building positions and levels. |
-| Attack strategy scripts | We’re developing attack scripts for about 80 army compositions. Each strategy chooses where to deploy troops and when to cast spells. See the RC Walk Root Riders script in action at Town Hall 17 in [isometric view](docs/images/clash-playground-attack.gif) or [top-down view](docs/images/clash-playground-top-down.png). |
+| Clash Layout DB | Our catalog holds about 5,000 layouts, organized by Town Hall level and base type. It supplied the [15 Home Village layouts](examples/villages/) bundled with Clash Playground. |
+| Clash Layout Resolver | This internal tool uses a signed-in game session to retrieve layouts from share links. The connected resolver is separate from the simulator. This repository includes only the [offline tools for processing saved layouts](tools/share-link-resolver/). |
+| Visual Layout Resolver | We use computer vision to reconstruct villages from screenshots without connecting to the game. This is how we built the [15 Builder Base and 30 Clan Capital layouts](tools/village-viewer/web/public-plans.json). |
+| Attack strategy scripts | Our scripts run only in offline simulations. We’re developing strategies for about 80 army compositions to test troop placement and spell timing. Watch RC Walk Root Riders at Town Hall 17 in [isometric view](docs/images/clash-playground-attack.gif) or [top-down view](docs/images/clash-playground-top-down.png). |
 | Clash of Clans | Our research project documents combat mechanics, file formats and game assets. We keep reference data for each client version we study. |
-| Clash RL | A reinforcement learning model plays attacks on the engine and uses battle outcomes to learn which actions to take. We plan to release the model. |
+| Clash RL | We train a reinforcement learning model on simulated battles to explore AI-assisted coaching. The full training pipeline and model weights remain private. |
 
 We started with a deterministic C++ simulator. Each new unit or defense added rules to reimplement and validate, and small timing differences could change the result of an attack. The C++ engine, viewer and screenshot are available in the [archive branch](https://github.com/NathanNT/clash-battle-engine/tree/archive).
 
 </details>
 
-The original code is [MIT licensed](LICENSE). Clash Playground, the video and the screenshots are unofficial fan content. [Supercell Fan Content Policy](https://supercell.com/en/fan-content-policy/)
+## Contributing
+
+We welcome bug reports, translations, documentation fixes and improvements to the simulator or Playground.
+
+1. **Report a bug or suggest a feature.** Check [existing issues](https://github.com/NathanNT/clash-battle-engine/issues) or [open a new one](https://github.com/NathanNT/clash-battle-engine/issues/new). For a bug, include your OS, the mode you used, steps to reproduce it and the expected and actual results.
+2. **Propose a change.** [Fork the repository](https://github.com/NathanNT/clash-battle-engine/fork), create a branch in your fork and push your changes there. On GitHub, choose **Compare & pull request** and set the target to `NathanNT/clash-battle-engine:main`. Explain the change and link any related issue.
+3. **Explain how you checked it.** For documentation, check the links in the languages you edited. For code, run the relevant [Playground tests](tools/village-viewer/README.md#test) or [reference battle](tools/clash-replay/README.md#first-combat) and mention anything you couldn't test.
+
+Keep APKs, proprietary game libraries, extracted assets and personal data out of issues and pull requests. A small example using a [bundled village](examples/villages/) is ideal for reporting a battle discrepancy.
+
+---
+
+This material is unofficial and is not endorsed by Supercell. For more information, see [Supercell’s Fan Content Policy](https://supercell.com/en/fan-content-policy/).
+
+[Full disclaimer](DISCLAIMER.md) · [MIT license for original code](LICENSE)

@@ -13,6 +13,7 @@ import zipfile
 
 import bundle
 import panel
+import portable_runtime
 
 
 class DeploymentTests(unittest.TestCase):
@@ -103,6 +104,39 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(job.status, 'done')
             self.assertNotEqual(job.path, failure)
             self.assertTrue(failure.is_file())
+
+    def test_verified_bridges_only(self):
+        folder = self.root / bundle.PORTABLE
+        folder.mkdir(parents=True)
+        for name in bundle.BINARIES:
+            (folder / name).write_bytes(b'test')
+        expected = dict(bundle.BINARIES)
+        with patch.object(portable_runtime, 'digest', side_effect=lambda path: expected[path.name]):
+            bundle.verify_portable(folder)
+            expected['libclash_sim.so'] = portable_runtime.LEGACY_BRIDGE
+            bundle.verify_portable(folder)
+            expected['replay-worker'] = portable_runtime.LEGACY_BRIDGE
+            with self.assertRaisesRegex(ValueError, 'replay-worker'):
+                bundle.verify_portable(folder)
+            expected.update(bundle.BINARIES)
+            expected['libclash_sim.so'] = '0' * 64
+            with self.assertRaisesRegex(ValueError, 'libclash_sim.so'):
+                bundle.verify_portable(folder)
+
+    def test_native_viewer_requires_links_and_replay_stage(self):
+        health = b'{"build":190032019,"engine":"libg","live":true}'
+        home = b'<html data-native-build="190032019" data-layout-links lang="zh-CN">'
+        stage = b'<html data-replay-stage lang="zh-CN">'
+        for page, replay, valid in ((home, stage, True), (home, home, False),
+                                    (home.replace(b'data-layout-links ', b''), stage, False)):
+            with self.subTest(page=page, replay=replay), \
+                    patch.object(panel.subprocess, 'check_output', side_effect=['123', 'n' + str(panel.ROOT)]), \
+                    patch.object(panel, 'fetch', side_effect=[health, page, replay]):
+                if valid:
+                    self.assertTrue(panel.viewer_ready()['live'])
+                else:
+                    with self.assertRaisesRegex(ValueError, 'Outdated viewer'):
+                        panel.viewer_ready()
 
     def test_foreign_viewer(self):
         with patch.object(panel.subprocess, 'check_output', side_effect=['123', 'n/another/project']), \

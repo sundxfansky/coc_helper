@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { beamKey, replayPlayback, sampledTimeline } from "./web/replay-playback.js";
+import { beamKey, firstOrderChange, replayPlayback, sampledTimeline } from "./web/replay-playback.js";
+import { gifEncoder } from "./web/studio-export.js";
 
 test("projectiles interpolate native positions and disappear with their sample", () => {
   const shots = [];
@@ -79,6 +80,85 @@ function observe(clock, {frames = [], deployments = [], actorFrames, capture = "
     });
   return {player, draws, progress, portraits, orders, finishes, actors};
 }
+
+test("pause freezes the native tick and resumes at the newly selected rate", t => {
+  const timer = clock(t);
+  const {player,finishes} = observe(timer);
+  player.start();
+  timer.to(520);
+  player.setPaused(true);
+  assert.equal(player.tick,52);
+  assert.equal(timer.pending,0);
+  timer.to(10000);
+  player.update({fps:30,speed:2});
+  assert.equal(player.tick,52);
+  assert.equal(player.paused,true);
+  player.setPaused(false);
+  timer.to(11740);
+  assert.deepEqual(finishes,[11740]);
+});
+
+test("a paused battle can skip straight to the result once", t => {
+  const timer = clock(t);
+  const {player,finishes} = observe(timer);
+  player.start();
+  player.setPaused(true);
+  timer.to(100);
+  player.finish();
+  player.setPaused(false);
+  timer.to(9000);
+  assert.deepEqual(finishes,[100]);
+  assert.equal(timer.pending,0);
+});
+
+test("comparison finds the earliest changed deployment, even for an extra order", () => {
+  const a = {tick:60,kind:"unit",sourceId:1,x:4,y:3};
+  const b = {tick:60,kind:"unit",source_id:1,x:4,y:3,ordinal:9};
+  assert.equal(firstOrderChange([a],[b]),null);
+  assert.equal(firstOrderChange([],[]),null);
+  for (const edit of [{x:2},{y:4},{source_id:2},{kind:"hero"},{tick:59},{count:2}]) {
+    const changed = {...b,...edit};
+    assert.deepEqual(firstOrderChange([a,a],[b,changed]),{index:1,side:1,order:changed});
+  }
+  assert.deepEqual(firstOrderChange([a],[{...b,tick:73}]),{index:0,side:0,order:a});
+  assert.deepEqual(firstOrderChange([a],[]),{index:0,side:0,order:a});
+  assert.deepEqual(firstOrderChange([],[b]),{index:0,side:1,order:b});
+});
+
+test("studio renders both tracks at the requested tick without starting a second clock", t => {
+  const time = clock(t);
+  const frames = [0,5,12,16,24].map(tick => ({tick}));
+  const a = observe(time, {frames, finalTick:24});
+  const b = observe(time, {frames:frames.slice(0,3), finalTick:12, speed:8});
+  for (const tick of [0,6,6,12,24]) {
+    a.player.drawAt(tick);
+    b.player.drawAt(Math.min(tick,12));
+  }
+  assert.deepEqual(a.draws.map(d => d.ticks), [[0],[5],[12],[16,24]]);
+  assert.deepEqual(b.draws.map(d => d.ticks), [[0],[5],[12]]);
+  assert.deepEqual([...a.finishes,...b.finishes,...a.progress,...b.progress], []);
+  assert.equal(time.pending,0);
+});
+
+test("studio GIF preserves static pauses and updates only the changed area", async () => {
+  const encoder = gifEncoder(3,2);
+  const pixels = new Uint8ClampedArray(24);
+  encoder.add(pixels,10);
+  encoder.add(pixels,20);
+  pixels.set([255,255,255,255],20);
+  encoder.add(pixels,30);
+  const gif = Buffer.from(await encoder.finish().arrayBuffer());
+  assert.equal(gif.subarray(0,6).toString(),"GIF89a");
+  assert.equal(gif.at(-1),0x3b);
+  let pos = gif.indexOf(Buffer.from([33,249,4,5]),781);
+  for (const frame of [[10,0,0,3,2],[20,0,0,1,1],[30,2,1,1,1]]) {
+    assert.deepEqual([4,9,11,13,15].map(offset=>gif.readUInt16LE(pos+offset)),frame);
+    pos += 19;
+    while (gif[pos]) pos += gif[pos]+1;
+    pos++;
+  }
+  assert.equal(pos,gif.length-1);
+});
 
 test("score-only advances once per 250 ms with no graphics or portrait requests", t => {
   const time = clock(t);

@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools/share-link-resolver"))
 from jcl_layout import RUNTIME_ALIASES_19, build_jcl, database_for_record
+from older_layouts import playable
 from synthetic_village import generate, validate
 from wall_progression import CORE_ORDER
 from armies import DATABASE, import_army_link, read_army, troop_entity
@@ -424,7 +425,7 @@ def to_jcl(data):
 def document_village(source, th, mode, seed, progress, options):
     if isinstance(source, dict) and source.get("format") == village_editor.FORMAT:
         return village_editor.home_village(source, th)
-    return generate(to_jcl(source), th, mode, seed=seed, progress=progress, **options)
+    return generate(playable(to_jcl(source), th, DATABASE), th, mode, seed=seed, progress=progress, **options)
 
 
 @lru_cache(maxsize=10)
@@ -538,7 +539,7 @@ def visual_scene(village, sprites, *, data_only=False):
 @lru_cache(maxsize=8, typed=True)
 def saved_scene(path, modified, th, mode, seed, progress, sprites, *, wall_progress=None,
                 progression_range=None, building_order="random", wall_order=CORE_ORDER, supercharge=None):
-    village = generate(saved_jcl(path, modified), th, mode, seed=seed, progress=progress,
+    village = generate(playable(saved_jcl(path, modified), th, DATABASE), th, mode, seed=seed, progress=progress,
                        wall_progress=wall_progress, progression_range=progression_range,
                        building_order=building_order, wall_order=wall_order,
                        supercharge=supercharge)
@@ -632,10 +633,7 @@ class Viewer(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path
         if path == "/health" and hasattr(self.server, "native_info"):
-            info = self.server.native_info
-            if info.get("runtime") == "docker":
-                info = {**info, "liveBusy": self.server.live_battles.busy()}
-            self.json(info)
+            self.json({**self.server.native_info, "liveBusy": self.server.live_battles.busy()})
             return
         if path == "/api/trial-clips":
             packs = (BATTLE_CLIPS / "trials.json", BATTLE_CLIPS / "trial-models.json", BATTLE_CLIPS / "trial-scenery.json")
@@ -646,6 +644,10 @@ class Viewer(BaseHTTPRequestHandler):
             body, mime = art
             cache = "no-store" if mime == "application/json" else "private, max-age=3600"
             self.reply(body, mime, cache=cache)
+            return
+        if path == "/replay-stage":
+            body = index_page(self.lang, "index.html").replace(b"<html ", b"<html data-replay-stage ", 1)
+            self.reply(body, "text/html; charset=utf-8", lang=self.lang)
             return
         if path in ("/", "/army-editor", "/village-editor"):
             lang = self.lang
@@ -738,6 +740,9 @@ class Viewer(BaseHTTPRequestHandler):
             "/inference.js": ("inference.js", "text/javascript; charset=utf-8"),
             "/live-mode.js": ("live-mode.js", "text/javascript; charset=utf-8"),
             "/replay-playback.js": ("replay-playback.js", "text/javascript; charset=utf-8"),
+            "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
+            "/studio-export.js": ("studio-export.js", "text/javascript; charset=utf-8"),
+            "/studio.css": ("studio.css", "text/css; charset=utf-8"),
             "/army-editor.js": ("army-editor.js", "text/javascript; charset=utf-8"),
             "/army-editor.css": ("army-editor.css", "text/css; charset=utf-8"),
             "/village-editor.css": ("village-editor.css", "text/css; charset=utf-8"),
@@ -774,7 +779,7 @@ class Viewer(BaseHTTPRequestHandler):
             from layout_links import respond
             return respond(self)
         live_route = LIVE_ROUTE.fullmatch(route)
-        if (route not in ("/api/scene", "/api/inference", "/api/army", "/api/army-library", "/api/live", "/api/replay", "/api/trial")
+        if (route not in ("/api/scene", "/api/inference", "/api/army", "/api/army-library", "/api/live", "/api/replay", "/api/trial", "/api/studio")
                 and (not live_route or live_route[2] == "recording")):
             self.send_error(404)
             return
@@ -786,6 +791,10 @@ class Viewer(BaseHTTPRequestHandler):
             if not 0 < length <= 16 * 1024 * 1024:
                 raise MessageError("file_too_large")
             req = json.loads(self.rfile.read(length))
+            if route == "/api/studio":
+                from replay_studio import dispatch
+                self.json(dispatch(self, req))
+                return
             if route == "/api/trial":
                 if not getattr(self.server.replay, "district_available", False):
                     raise ReplayUnavailable("trial_upgrade")
@@ -834,7 +843,7 @@ class Viewer(BaseHTTPRequestHandler):
                     _, scene = saved_scene(path, modified, th, mode, seed, progress, self.server.sprites, **options)
                     self.json(fill_defenses(scene, self.server.army_library.groups, req.get("defenseSeed")))
                     return
-                jcl = saved_jcl(path, modified)
+                jcl = playable(saved_jcl(path, modified), th, DATABASE)
                 village = generate(jcl, th, mode, seed=seed, progress=progress, **options)
             else:
                 village = document_village(req["document"], th, mode, seed, progress, options)
@@ -936,7 +945,7 @@ class Viewer(BaseHTTPRequestHandler):
         village, scene, defense = self.replay_scene(req)
         library = self.server.army_library
         composition, army_town_hall = self.attack_composition(req)
-        live_orders = LiveOrders(composition, library, req.get("siege"))
+        live_orders = LiveOrders(composition, library, req.get("siege"), equipment_town_hall=army_town_hall or req["th"])
         document, _, _, placed = build_replay(village, scene, composition, defense=defense, library=library,
                                                battle_modifier=req.get("battleModifier"), live_orders=live_orders,
                                                army_town_hall=army_town_hall)
@@ -947,11 +956,19 @@ class Viewer(BaseHTTPRequestHandler):
     def live_command(self, identity, operation, req):
         battle = self.server.live_battles.get(identity)
         if operation == "step":
-            self.json(battle.step(req))
+            response = battle.step(req)
+            if response.get("recordingAvailable") and req.get("control") != "close" and hasattr(self.server, "studio"):
+                from replay_studio import remember
+                doc, _, _, _ = battle.recording()
+                remember(self, response, doc)
+            self.json(response)
             return
         view = ReplayView.parse(req["visualization"])
         document, events, placed, original = battle.recording()
         response = self.replay_output(document, events, recording_ticks(document["end_tick"]), placed, view)
+        if req.get("studio"):
+            from replay_studio import remember
+            remember(self, response, document)
         response["matchesRecording"] = all(response["result"][key] == original[key] for key in RECORDING_SCORE)
         self.json(response)
 
@@ -960,18 +977,28 @@ class Viewer(BaseHTTPRequestHandler):
             raise ReplayUnavailable("engine_unconfigured")
         view = ReplayView.parse(req.get("visualization"))
         document, expected = recording_input(req.get("recording"))
+        response = self.render_recording(document, expected, view, *self.recorded_scene(document))
+        if req.get("studio"):
+            from replay_studio import remember
+            remember(self, response, document)
+        self.json(response)
+
+    def recorded_scene(self, document):
         village, placed, crafted = recording_village(document)
         town_hall = village["village"]["town_hall_level"]
         scene = visual_scene(village, self.server.sprites)
         if not scene["playArea"]:
             raise MessageError("requires_home_village")
         set_recorded_defenses(scene, town_hall, crafted)
+        return scene, placed, town_hall
+
+    def render_recording(self, document, expected, view, scene, placed, town_hall):
         orders = recording_orders(document, self.server.army_library.groups)
         response = self.replay_output(document, orders, recording_ticks(document["end_tick"]), placed, view)
         response.update(scene=scene, townHall=town_hall)
         if expected is not None:
             response["matchesRecording"] = all(response["result"][key] == expected[key] for key in RECORDING_SCORE)
-        self.json(response)
+        return response
 
     def run_inference(self, req):
         if self.server.replay is None:
@@ -1002,6 +1029,9 @@ class Viewer(BaseHTTPRequestHandler):
                                    "pending": sorted(roles - REPLAY_ROLES), "seed": scene["defenseSeed"]}
         if "battleModifier" in document:
             response["battleModifier"] = req["battleModifier"]
+        if req.get("studio"):
+            from replay_studio import remember
+            remember(self, response, document)
         if req.get("recording") is True:
             response["recording"] = make_recording(document, response["result"])
         self.json(response)
@@ -1013,6 +1043,8 @@ class ViewerServer(ThreadingHTTPServer):
     request_queue_size = 64
 
     def __init__(self, *args, **kwargs):
+        from replay_studio import Studio
+        self.studio = Studio()
         self.live_battles = LiveBattles()
         super().__init__(*args, **kwargs)
 
