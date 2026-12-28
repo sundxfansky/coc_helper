@@ -36,6 +36,9 @@ function markerTitle(item) {
 const camera = { x: 0, y: 0, scale: 1, fit: 1, centerY: 0 };
 const pointers = new Map();
 const dragThreshold = 5;
+// Let touch or pen users start a pan or pinch before committing an order.
+// Repeated deployments are timed by the live worker, never by a UI loop.
+const touchHoldDelay = 155;
 const images = new Map();
 const groundPatterns = new Map();
 const legacyProgress = { max: 100, supercharge: 100, minimum: 0, low: 0, "in-between": 50 };
@@ -78,6 +81,7 @@ let replayDeployments = [];
 let plannedDeployments = [];
 let deployment = null;
 let deploymentMode = null;
+let deploymentBorder;
 let hoveredPointer = null;
 let hoveredPlacement = null;
 let hoveredTile = null;
@@ -121,9 +125,11 @@ function fit(anchor = null) {
   const maxX = Math.max(...corners.map(p => p.x));
   const minY = Math.min(...corners.map(p => p.y)) - (viewMode === "iso" ? 58 : 0);
   const maxY = Math.max(...corners.map(p => p.y)) + (viewMode === "iso" ? 23 : 0);
-  const padding = Math.min(124, Math.max(102, screen.width * .15));
-  const visibleTop = mapToolbar.offsetTop + mapToolbar.offsetHeight + 4;
-  const visibleBottom = getComputedStyle(footer).getPropertyValue("--side-tools") ? screen.height - 5 : footer.offsetTop - 8;
+  const field = document.body.classList.contains("on-field");
+  const padding = field ? 30 : Math.min(124, Math.max(102, screen.width * .15));
+  const visibleTop = field ? Math.min(62, screen.height * .12) : mapToolbar.offsetTop + mapToolbar.offsetHeight + 4;
+  const visibleBottom = field ? screen.height - 10 :
+    getComputedStyle(footer).getPropertyValue("--side-tools") ? screen.height - 5 : footer.offsetTop - 8;
   const visibleHeight = Math.max(screen.height / 3, visibleBottom - visibleTop);
   camera.fit = Math.min((screen.width - padding) / (maxX - minX), visibleHeight / (maxY - minY));
   camera.scale = camera.fit * (anchor?.zoom ?? 1);
@@ -218,12 +224,27 @@ function drawDeployment(corners) {
   ctx.fillStyle = "#44332165";
   ctx.fill();
 
-  ctx.beginPath();
+  const outline = deploymentOutline();
+  ctx.lineWidth = 3 / camera.fit;
+  ctx.strokeStyle = "#532722b0";
+  ctx.stroke(outline);
+  ctx.lineWidth = 1.4 / camera.fit;
+  ctx.strokeStyle = "#f2836a";
+  ctx.stroke(outline);
+}
+
+// The live field only needs the boundary. Cache it independently of
+// zoom and the optional shaded deployment layer.
+function deploymentOutline() {
+  deployment ??= blockedTiles();
+  if (deploymentBorder?.cells === deployment && deploymentBorder.mode === viewMode) return deploymentBorder.path;
+  const { left, top, right, bottom } = scene.board;
+  const path = new Path2D();
   function edge(x, y, toX, toY) {
     const start = project(x, y);
     const end = project(toX, toY);
-    ctx.moveTo(start.x, start.y);
-    ctx.lineTo(end.x, end.y);
+    path.moveTo(start.x, start.y);
+    path.lineTo(end.x, end.y);
   }
   for (let y = top; y < bottom; y += 1) {
     for (let x = left; x < right; x += 1) {
@@ -234,12 +255,8 @@ function drawDeployment(corners) {
       if (!deployment(x, y + 1)) edge(x, y + 1, x + 1, y + 1);
     }
   }
-  ctx.lineWidth = 3 / camera.fit;
-  ctx.strokeStyle = "#532722b0";
-  ctx.stroke();
-  ctx.lineWidth = 1.4 / camera.fit;
-  ctx.strokeStyle = "#f2836a";
-  ctx.stroke();
+  deploymentBorder = { cells:deployment, mode:viewMode, path };
+  return path;
 }
 
 function drawGround() {
@@ -1354,7 +1371,9 @@ function draw() {
     ctx.drawImage(worldCanvas, (left - world.left) * world.density, (top - world.top) * world.density,
       w * world.density, h * world.density, x + left * scale, y + top * scale, w * scale, h * scale);
   }
-  if (layered || selected !== null || configurablePlacements.length || damagedPlacements.size || replayDeployments.length ||
+  const showBoundary = deploymentMode === "unit" && document.body.classList.contains("on-field") &&
+    !byId("show-deployment").checked;
+  if (showBoundary || layered || selected !== null || configurablePlacements.length || damagedPlacements.size || replayDeployments.length ||
       plannedDeployments.length || replayActors?.rows.length || replayProjectiles.length || replayBeams.length ||
       replaySpells.length || replayDefenses.length || spellCursor || hoveredTile || hoveredPlacement || fx.active(visualTick)) {
     ctx.save();
@@ -1367,6 +1386,14 @@ function draw() {
       catalogue: battleArt, sprite: spriteImage, paint: paintReplaySprite, font: canvasFont, clips: animated ? clips : null,
       victoryMs: celebration?.elapsed,
     });
+    if (showBoundary) {
+      ctx.save();
+      ctx.strokeStyle = "#ef3328d9";
+      ctx.lineWidth = Math.min(2.2, Math.max(1, camera.scale * 3)) / scale;
+      ctx.lineCap = "round";
+      ctx.stroke(deploymentOutline());
+      ctx.restore();
+    }
     if (replaySpells.length) drawSpellZones();
     const paintScenery = ({ id, box, clip, placement }) => {
       if (box.x > right || box.y > bottom || box.x + box.width < left || box.y + box.height < top) return;
@@ -1519,6 +1546,7 @@ export function setDeploymentMode(mode) {
   if (deploymentMode === mode) return;
   deploymentMode = mode;
   updateBoardHover();
+  renderSoon();
 }
 
 function selectAt(x, y) {
@@ -1893,19 +1921,42 @@ canvas.addEventListener("pointerdown", event => {
   if (event.button !== 0) return;
   const { x, y } = canvasPoint(event);
   canvas.setPointerCapture(event.pointerId);
-  const tile = event.pointerType === "mouse" && pointers.size === 0 && deploymentMode === "unit"
-    ? deploymentTile(villagePoint(x, y)) : null;
-  const held = Boolean(tile && deploymentHold("start", tile));
-  if (held) event.preventDefault();
-  pointers.set(event.pointerId, { x, y, startX: x, startY: y, dragged: false, held });
+  const pointer = { x, y, startX: x, startY: y, dragged: false, held:false };
+  pointers.set(event.pointerId, pointer);
   if (pointers.size > 1) {
-    for (const pointer of pointers.values()) {
-      if (pointer.held) deploymentHold("stop");
-      pointer.dragged = true;
+    for (const entry of pointers.values()) {
+      releaseHold(entry);
+      entry.dragged = true;
+    }
+  } else if (deploymentMode === "unit") {
+    const tile = deploymentTile(villagePoint(x, y));
+    if (tile && event.pointerType === "mouse") {
+      pointer.held = deploymentHold("start", tile);
+      if (pointer.held) event.preventDefault();
+    } else if (tile) {
+      pointer.timer = setTimeout(() => {
+        if (!pointer.dragged && deploymentMode === "unit") pointer.held = deploymentHold("start", tile);
+      }, touchHoldDelay);
     }
   }
   canvas.toggleAttribute("data-dragging", pointers.size > 1);
   trackPointer(event);
+});
+
+function releaseHold(pointer) {
+  clearTimeout(pointer.timer);
+  if (pointer.held) deploymentHold("stop");
+  pointer.held = false;
+}
+
+canvas.addEventListener("contextmenu", event => {
+  if (deploymentMode && pointers.size) event.preventDefault();
+});
+window.addEventListener("blur", () => {
+  for (const pointer of pointers.values()) releaseHold(pointer);
+  pointers.clear();
+  canvas.removeAttribute("data-dragging");
+  clearBoardHover();
 });
 
 function trackPointer(event) {
@@ -1924,7 +1975,11 @@ canvas.addEventListener("pointermove", event => {
   if (pointer.held) {
     const tile = x >= 0 && x < screen.width && y >= 0 && y < screen.height
       ? deploymentTile(villagePoint(x, y)) : null;
-    deploymentHold(tile ? "move" : "stop", tile);
+    if (tile) deploymentHold("move", tile);
+    else {
+      releaseHold(pointer);
+      pointer.dragged = true;
+    }
     trackPointer(event);
     return;
   }
@@ -1932,6 +1987,7 @@ canvas.addEventListener("pointermove", event => {
     const fromX = pointer.dragged ? pointer.x : pointer.startX;
     const fromY = pointer.dragged ? pointer.y : pointer.startY;
     if (pointer.dragged || Math.hypot(x - fromX, y - fromY) >= dragThreshold) {
+      clearTimeout(pointer.timer);
       camera.x += x - fromX;
       camera.y += y - fromY;
       pointer.dragged = true;
@@ -1953,8 +2009,11 @@ canvas.addEventListener("pointerup", event => {
   const { x, y } = canvasPoint(event);
   pointers.delete(event.pointerId);
   canvas.toggleAttribute("data-dragging", [...pointers.values()].some(entry => entry.dragged));
-  if (pointer?.held) deploymentHold("stop");
-  else if (pointer && !pointer.dragged && Math.hypot(x - pointer.startX, y - pointer.startY) < dragThreshold) selectAt(x, y);
+  if (pointer) {
+    const tap = !pointer.held && !pointer.dragged && Math.hypot(x - pointer.startX, y - pointer.startY) < dragThreshold;
+    releaseHold(pointer);
+    if (tap) selectAt(x, y);
+  }
   trackPointer(event);
 });
 function clearBoardHover() {
@@ -1964,8 +2023,10 @@ function clearBoardHover() {
 
 for (const type of ["pointercancel", "lostpointercapture"]) {
   canvas.addEventListener(type, event => {
-    if (pointers.get(event.pointerId)?.held) deploymentHold("stop");
-    if (!pointers.delete(event.pointerId)) return;
+    const pointer = pointers.get(event.pointerId);
+    if (!pointer) return;
+    releaseHold(pointer);
+    pointers.delete(event.pointerId);
     canvas.toggleAttribute("data-dragging", [...pointers.values()].some(entry => entry.dragged));
     clearBoardHover();
   });
@@ -2065,7 +2126,7 @@ byId("close-inference").addEventListener("click", () => byId("toggle-inference")
 panelBackdrop.addEventListener("click", () => sidePanels.find(side => !side.panel.hidden)?.button.click());
 adaptPanels();
 document.addEventListener("keydown", event => {
-  if (!compactPanels.matches) return;
+  if (!compactPanels.matches || document.body.classList.contains("on-field")) return;
   const open = sidePanels.find(side => !side.panel.hidden);
   if (open) handleDrawerKey(event,open.panel,open.button);
 });

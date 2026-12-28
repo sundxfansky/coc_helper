@@ -58,27 +58,35 @@ function cardHints(list, signal) {
   list.addEventListener("focusin", e => {
     if (e.target.matches(":focus-visible")) show(cardAt(e));
   }, {signal});
-  list.addEventListener("focusout", hide, {signal});
+  function dismissHint() {
+    if (current) hide();
+  }
+  list.addEventListener("focusout", dismissHint, {signal});
   document.addEventListener("pointerdown", e => {
     hide();
     held = null;
     const card = cardAt(e);
     if (card && list.contains(card) && e.pointerType !== "mouse") {
-      timer = setTimeout(() => { held = card; show(card); }, 450);
+      // A tap can stop a fling a few pixels after pointerdown. Verify that
+      // the finger still covers this card when the hold actually fires.
+      timer = setTimeout(() => {
+        held = card;
+        if (card.contains(document.elementFromPoint(e.clientX, e.clientY))) show(card);
+      }, 450);
     }
   }, {signal, capture:true});
   document.addEventListener("pointerup", () => clearTimeout(timer), {signal});
   list.addEventListener("pointercancel", hide, {signal});
   list.addEventListener("contextmenu", e => { if (cardAt(e)) e.preventDefault(); }, {signal});
   list.addEventListener("click", e => {
-    if (held && cardAt(e) === held) {
+    if (held && cardAt(e)) {
       e.preventDefault();
       e.stopImmediatePropagation();
       held = null;
     } else hide();
   }, {signal, capture:true});
   document.addEventListener("keydown", e => { if (e.key === "Escape") hide(); }, {signal});
-  document.addEventListener("scroll", hide, {signal, capture:true});
+  document.addEventListener("scroll", dismissHint, {signal, capture:true});
   window.addEventListener("resize", hide, {signal});
   signal.addEventListener("abort", () => { hide(); tip.remove(); });
   return hide;
@@ -98,6 +106,8 @@ export function troopBar(container, roster, onChange, reserve) {
   }
   const bar = document.createElement("div");
   bar.className = "troop-bar";
+  const home = container.id === "viewport" && document.documentElement.dataset.nativeBuild === "190032019";
+  if (home) bar.classList.add("deployment-strip");
   bar.hidden = true;
   bar.setAttribute("role", "group");
   bar.setAttribute("aria-label", t("deploy_heading"));
@@ -119,10 +129,29 @@ export function troopBar(container, roster, onChange, reserve) {
   let frame = 0;
   function measure() {
     frame = 0;
-    if (bar.hidden) return;
-    const arrows = back.hidden ? 0 : 2 * (back.offsetWidth + parseFloat(getComputedStyle(bar).gap));
+    if (bar.hidden || !list.childElementCount) return;
+    const style = getComputedStyle(bar);
+    const gap = parseFloat(style.columnGap);
+    // Use the available width before paging arrows. Their appearance must
+    // not change the card size or move the selected unit under the pointer.
+    const arrows = back.hidden ? 0 : 2 * (back.offsetWidth + gap);
+    if (home) {
+      const cards = getComputedStyle(list);
+      const width = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const buttons = actions.childElementCount ? actions.offsetWidth + gap : 0;
+      const space = parseFloat(cards.paddingLeft) + parseFloat(cards.paddingRight) +
+        (list.childElementCount - 1) * parseFloat(cards.columnGap);
+      const fit = Math.floor((width - buttons - space) / list.childElementCount);
+      bar.style.setProperty("--fit-card", fit + "px");
+    }
     const overflow = list.scrollWidth > list.clientWidth + arrows + 1;
     back.hidden = next.hidden = !overflow;
+    // Reveal the selected unit after rotation or reflow, but never fight
+    // someone scrolling away to inspect the rest of the army.
+    if (home && overflow) list.querySelector("[aria-pressed=true]")?.scrollIntoView({inline:"nearest", block:"nearest"});
+    updateArrows();
+  }
+  function updateArrows() {
     back.disabled = list.scrollLeft < 1;
     next.disabled = list.scrollLeft + list.clientWidth >= list.scrollWidth - 1;
   }
@@ -130,17 +159,30 @@ export function troopBar(container, roster, onChange, reserve) {
     if (!bar.hidden && !frame) frame = requestAnimationFrame(measure);
   }
   const observer = new ResizeObserver(schedule);
+  observer.observe(bar);
+  observer.observe(actions);
   const changes = new MutationObserver(() => { hideHint(); schedule(); });
   for (const cards of slots.keys()) {
     observer.observe(cards);
     changes.observe(cards, {childList:true});
-    cards.addEventListener("scroll", schedule, {signal});
+    cards.addEventListener("scroll", updateArrows, {signal});
   }
+  bar.addEventListener("keydown", e => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || !list.contains(e.target)) return;
+    const cards = [...list.querySelectorAll("button:enabled")];
+    const index = cards.indexOf(e.target);
+    if (index < 0) return;
+    e.preventDefault();
+    const target = e.key === "Home" ? cards[0] : e.key === "End" ? cards.at(-1) :
+      cards[index + (e.key === "ArrowLeft" ? -1 : 1)];
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({inline:"nearest", block:"nearest"});
+  }, {signal});
   bar.addEventListener("wheel", e => {
     if (bar.hidden || e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY) ||
         list.scrollWidth <= list.clientWidth) return;
     e.preventDefault();
-    list.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    list.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? list.clientWidth : 1);
   }, {signal, passive:false});
   document.addEventListener("playground-troop-bar", onChange, {signal});
   return {
@@ -157,6 +199,7 @@ export function troopBar(container, roster, onChange, reserve) {
         bar.hidden = !show;
         if (show) {
           next.before(list);
+          list.scrollLeft = 0;
           schedule();
         } else slots.get(list).after(list);
       }
@@ -183,6 +226,89 @@ export function troopBar(container, roster, onChange, reserve) {
       changes.disconnect();
       for (const [cards, slot] of slots) slot.replaceWith(cards);
       bar.remove();
+    }
+  };
+}
+
+// The native viewer keeps one board, clock and inventory. Only the chrome
+// changes between the training field and the normal editing workspace.
+export function battleField({pause, finish, panel, army, refresh}) {
+  const field = byId("battle-field");
+  const tools = byId("field-tools"), focus = byId("field-focus");
+  const stop = byId("field-finish"), play = byId("field-pause");
+  const hint = byId("field-hint");
+  let inspecting = false, timer, prompt = "";
+
+  function message(value = "", error = false) {
+    text(hint, value);
+    hint.hidden = !value;
+    hint.classList.toggle("is-error", error);
+  }
+
+  function switchView(showTools) {
+    inspecting = showTools;
+    if (showTools && panel.getAttribute("aria-expanded") !== "true") panel.click();
+    refresh();
+    (showTools ? focus : byId("board")).focus({preventScroll:true});
+  }
+  tools.onclick = () => switchView(true);
+  focus.onclick = () => switchView(false);
+  play.onclick = () => pause.click();
+  stop.onclick = () => finish.click();
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !field.hidden && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      switchView(true);
+    }
+  });
+
+  return {
+    active: () => !field.hidden,
+    focus,
+    notice(value, error = false) {
+      if (!bottomTroops()) return;
+      clearTimeout(timer);
+      timer = 0;
+      message(value || prompt, error);
+      if (value) timer = setTimeout(() => { timer = 0; message(prompt); }, 1800);
+    },
+    sync(playing, phase, selected) {
+      if (!playing) inspecting = false;
+      const enabled = playing && bottomTroops();
+      const visible = enabled && !inspecting;
+      focus.hidden = !enabled || visible;
+      if (visible === field.hidden) {
+        field.hidden = !visible;
+        document.body.classList.toggle("on-field", visible);
+        clearTimeout(timer);
+        timer = 0;
+        if (visible) {
+          text(byId("field-layout"), byId("view-title").textContent);
+          const icon = byId("field-hall"), source = byId("town-portrait");
+          icon.hidden = source.hidden || !source.src;
+          if (!icon.hidden) icon.src = source.src;
+        }
+      }
+      if (!visible && !bottomTroops()) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+      prompt = visible && phase === "preparing" && !selected ? t("field_deploy") : "";
+      if (!timer) message(prompt);
+      if (!visible) return;
+      text(byId("field-army"), selected || army.selectedOptions[0]?.textContent || "");
+      const paused = phase === "paused";
+      play.hidden = pause.hidden;
+      play.disabled = pause.disabled;
+      stop.disabled = finish.disabled;
+      const caption = t(paused ? "live_resume" : "live_pause");
+      if (play.getAttribute("aria-label") !== caption) {
+        play.setAttribute("aria-label", caption);
+        play.title = caption;
+        text(play.querySelector("span"), caption);
+        play.querySelector("use").setAttribute("href", "/papicons.svg#attack-" + (paused ? "play" : "pause"));
+      }
+      text(stop, t(phase === "preparing" ? "live_cancel" : "live_finish"));
     }
   };
 }

@@ -2,8 +2,11 @@ import {api, language, locale, t} from "./i18n.js";
 import {installLandscapes, selectLandscape} from "./landscapes.js";
 
 const key = "playground.appearance.v1";
-const defaults = {theme:"dark", background:"auto", dim:20, grid:document.documentElement.dataset.nativeBuild !== "190032019", motion:false, numbers:false, troopBar:false};
 const root = document.documentElement;
+const nativeHome = root.dataset.nativeBuild === "190032019";
+const deploymentPage = nativeHome && Boolean(document.getElementById("viewport"));
+const defaults = {theme:"dark", background:"auto", dim:20, grid:!nativeHome, motion:false,
+  numbers:false, troopBar:nativeHome, troopSize:100};
 const dialog = document.getElementById("app-settings");
 const form = document.getElementById("settings-form");
 const fields = form.elements;
@@ -47,6 +50,8 @@ function readSettings() {
   for (const name of ["grid","motion","numbers","troopBar"]) {
     if (typeof input?.[name] === "boolean") values[name] = input[name];
   }
+  const size = input?.troopSize;
+  if (Number.isInteger(size) && size >= 75 && size <= 130 && size % 5 === 0) values.troopSize = size;
   return values;
 }
 
@@ -77,6 +82,7 @@ function loadBackgrounds() {
 }
 
 function appearance(values) {
+  root.style.setProperty("--troop-scale", String(values.troopSize / 100));
   if (root.dataset.troopBar !== String(values.troopBar)) {
     root.dataset.troopBar = String(values.troopBar);
     document.dispatchEvent(new Event("playground-troop-bar"));
@@ -109,13 +115,15 @@ function setGrid(enabled) {
 function selection() {
   return {theme:fields.theme.value, background:fields.background.value, dim:fields.dim.valueAsNumber,
     grid:fields.grid.checked, motion:fields.motion.checked, numbers:fields.numbers?.checked ?? saved.numbers,
-    troopBar:fields.troopBar.checked};
+    troopBar:fields.troopBar.checked, troopSize:fields.troopSize.valueAsNumber};
 }
 
 function preview() {
   const values = selection();
   appearance(values);
   fields.dim.disabled = values.background === "plain";
+  fields.troopSize.parentElement.hidden = !deploymentPage || !values.troopBar;
+  document.getElementById("troop-size-value").value = percent.format(values.troopSize / 100);
   document.getElementById("settings-percent").value = percent.format(values.dim / 100);
   document.getElementById("settings-reload").hidden = fields.language.value === language;
   error.hidden = true;
@@ -123,7 +131,7 @@ function preview() {
 
 function fill(values, lang) {
   fields.language.value = lang;
-  for (const name of ["theme","background","dim"]) fields[name].value = values[name];
+  for (const name of ["theme","background","dim","troopSize"]) fields[name].value = values[name];
   for (const name of ["grid","motion","numbers","troopBar"]) if (fields[name]) fields[name].checked = values[name];
   preview();
 }

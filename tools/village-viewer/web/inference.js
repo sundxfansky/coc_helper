@@ -1,7 +1,7 @@
 import {markerLabel} from "./village-depth.js";
 import {armyLabel,itemLabel} from "./village-labels.js";
 import {readDisplay, saveDisplay} from "./settings.js";
-import {bottomTroops,showBattleScore,troopBar} from "./battle-ui.js";
+import {battleField,bottomTroops,showBattleScore,troopBar} from "./battle-ui.js";
 import { closeRecordingVillage, compactPanels, getReplayInput, loadSpriteImage, preloadReplayPortraits, primeReplayClips, refreshReplayActors, setDeploymentMode, setDeploymentPlan,
   setReplayActors, setReplayBeams, setReplayDefenses, setReplayFrame, setReplayProjectiles, setReplaySpells, setSpellPreview,
   showRecordingVillage, setBattleArt, setBattleClock, setBattleAnimations, setAnimationVisibility, setBuildingVisibility,
@@ -160,6 +160,7 @@ let liveState = null;
 let liveStarting = false;
 let liveControlPending = false;
 let liveInventory = new Map();
+const activating = new Set();
 let liveEventSignature = "";
 let liveFrameDrawn = false;
 let liveBuildingTick = null;
@@ -171,8 +172,12 @@ const liveProjectiles = liveProjectileMotion(setReplayProjectiles);
 const liveBeams = liveProjectileMotion(setReplayBeams, { trails: false, key: beamKey });
 const battle = liveBattle(receiveLiveState, reportLiveError);
 const specialOrders = { hero: "hero_ability", siege: "siege_release" };
+const field = nativeViewer ? battleField({
+  pause:live.pause, finish:live.finish, panel:toggle, army:selector, refresh:updateLaunch
+}) : null;
 const bar = troopBar(document.getElementById("viewport"), units, () => {
   if (bottomTroops() && !catalogueRequested) void loadExamples();
+  showComposition(false);
   updateLaunch();
 }, reserveUnits);
 let catalogueRequested = false;
@@ -386,6 +391,7 @@ replaySpeedInput.addEventListener("keydown", event => {
 updateDisplaySettings();
 
 function mapPlanningAvailable() {
+  if (field?.active()) return true;
   const inferenceOpen = toggle.getAttribute("aria-expanded") === "true";
   return compactPanels.matches ? !inferenceOpen && villagePanel.hidden : inferenceOpen || bottomTroops();
 }
@@ -481,7 +487,8 @@ function updateLaunch() {
   }
   const showingReserve = !replayReserve.hidden;
   planner.hidden = !ready || interactive || reviewing || showingReserve;
-  document.getElementById("deployment-heading").hidden = interactive ? locked || reviewing || showingReserve : planner.hidden;
+  document.getElementById("deployment-heading").hidden = nativeViewer && bottomTroops() ?
+    planner.hidden || orderFields.hidden : interactive ? locked || reviewing || showingReserve : planner.hidden;
   if (interactive) document.getElementById("orders").textContent = t("live_mode_help");
   orderQueue.hidden = planner.hidden || !orders.length;
   armyPicker.hidden = locked;
@@ -528,23 +535,30 @@ function updateLaunch() {
   updateReplayRate();
   updateUnitCards();
   if (!activeReplay && replayStrip.hidden) homeScore();
+  const selected = deploymentUnits().find(unit => unit.source_id === selectedSource);
+  const label = selected && liveCanDeploy() && liveCount(selected) ?
+    selected.kind === "recall" ? t("recall_group") :
+      troopName(selected.source_id) + " · " + t("short_level", {level:selected.level}) : "";
+  field?.sync(playing, liveState?.status, label);
   const shortcuts = [];
-  if (toggle.getAttribute("aria-expanded") !== "true" && !showingReserve && !activeReplay) {
+  if (!field?.active() && toggle.getAttribute("aria-expanded") !== "true" && !showingReserve && !activeReplay) {
     if (playing) {
-      if (!live.special.hidden) shortcuts.push({source:live.special,
+      if (field && !field.focus.hidden) shortcuts.push({source:field.focus});
+      else if (!live.special.hidden) shortcuts.push({source:live.special,
         label:live.special.dataset.kind === "hero_ability" ? "troop_bar_ability" : "troop_bar_release"});
-      if (liveState.status === "paused") shortcuts.push({source:live.finish, label:"troop_bar_end"});
+      if (!field && liveState.status === "paused") shortcuts.push({source:live.finish, label:"troop_bar_end"});
       if (!live.pause.hidden) shortcuts.push({source:live.pause, label:liveState.status === "paused" ? "live_resume" : "live_pause"});
       else shortcuts.push({source:live.finish, label:"ve_cancel"});
     } else {
       if (!interactive && !action.hidden) shortcuts.push({source:action,
         label:action.dataset.kind === "hero_ability" ? "troop_bar_ability" : "troop_bar_release"});
-      if (interactive || orders.length) shortcuts.push({source:launch, label:interactive ? "troop_bar_prepare" : "troop_bar_start"});
+      if (interactive || orders.length) shortcuts.push({source:launch,
+        label:interactive ? hasRecording ? "live_new_attack" : "troop_bar_prepare" : "troop_bar_start"});
+      else if (nativeViewer && liveReady) shortcuts.push({source:document.getElementById("inference-mode-live"), label:"attack_live"});
     }
   }
   bar.sync(showingReserve || !armySection.hidden, shortcuts, showingReserve);
   const visible = ready && mapPlanningAvailable() && !activeReplay;
-  const selected = deploymentUnits().find(unit => unit.source_id === selectedSource);
   const placing = selected && (interactive ? liveCanDeploy() && liveCount(selected) > 0 : remainingTroops(selected));
   setDeploymentMode(visible && placing ? (selected.kind === "spell" ? "spell" : "unit") : null);
   const radius = visible && placing && selected.kind === "spell" ? armyItems[selected.source_id]?.radii?.[selected.level] : 0;
@@ -704,16 +718,38 @@ function unitPortrait(unit, loadout) {
 function updateUnitCards() {
   const interactive = mode.value === "live";
   const army = deploymentUnits();
+  const strip = nativeViewer && bottomTroops();
   for (const [index, card] of [...units.querySelectorAll("button[data-source]")].entries()) {
     const unit = army[index];
     if (!unit) continue;
     const remaining = interactive ? liveState ? liveCount(unit) : unit.count : remainingTroops(unit);
     const count = card.querySelector(".unit-count");
-    const text = remaining === unit.count ? `×${unit.count.toLocaleString(locale)}` : `${remaining}/${unit.count}`;
+    const text = strip || remaining === unit.count ? `×${remaining.toLocaleString(locale)}` : `${remaining}/${unit.count}`;
     if (count.textContent !== text) count.textContent = text;
-    card.disabled = Boolean(activeReplay) || interactive &&
-      (!liveState || liveState.status === "finished" || unit.ready === false || !remaining && !liveSpecial(unit));
-    card.setAttribute("aria-pressed", String(!card.disabled && selectedSource === unit.source_id));
+    const special = interactive && liveSpecial(unit);
+    const ready = strip && special && liveState.status === "running";
+    const planned = !interactive && specialOrders[unit.kind] &&
+      orders.some(order => order.kind === unit.kind && order.source_id === unit.source_id) &&
+      !orders.some(order => order.kind === specialOrders[unit.kind] && order.source_id === unit.source_id);
+    card.toggleAttribute("data-spent", remaining === 0 && !special && !planned);
+    card.toggleAttribute("data-ready", Boolean(ready));
+    card.disabled = Boolean(activeReplay) || (interactive ?
+      !liveState || liveState.status === "finished" || unit.ready === false ||
+        (!remaining && !special) || activating.has(unit.source_id) : strip && !remaining && !planned);
+    card.setAttribute("aria-pressed", String(!card.disabled && !ready && selectedSource === unit.source_id));
+    if (strip && specialOrders[unit.kind]) {
+      const label = ready ? t(unit.kind === "hero" ? "field_ready" : "field_release") : "";
+      card.dataset.hint = [card.dataset.description, label].filter(Boolean).join("\n");
+      card.setAttribute("aria-label", card.dataset.hint);
+      const hp = card.querySelector(".unit-health");
+      if (hp) {
+        const id = armyItems[unit.source_id]?.nativeId ?? unit.source_id;
+        const actor = interactive && !remaining && liveState?.actors?.find((row, i) =>
+          row[1] === id && liveState.actorVisuals?.[i]?.[1] === 0 && row[4] >= 0 && row[5] > 0);
+        hp.hidden = !actor;
+        if (actor) hp.value = actor[4] / actor[5];
+      }
+    }
   }
 }
 
@@ -729,8 +765,16 @@ function liveCount(unit) {
   return liveInventory.get(`${unit.kind}:${unit.source_id}`) ?? 0;
 }
 
+const deckOrder = ["troop", "siege", "hero", "spell", "recall"];
+const byKind = (a, b) => deckOrder.indexOf(a) - deckOrder.indexOf(b);
+
 function deploymentUnits() {
-  return [...currentTroops(), ...recallUnits];
+  const roster = [...currentTroops(), ...recallUnits];
+  if (!nativeViewer || !bottomTroops()) return roster;
+  roster.sort((a, b) => byKind(a.kind, b.kind));
+  if (mode.value !== "live" || !live.siege.value) return roster;
+  // LiveOrders only accepts one siege machine per battle.
+  return roster.filter(unit => unit.kind !== "siege" || String(unit.source_id) === live.siege.value);
 }
 
 function updateRecallCards(groups) {
@@ -754,6 +798,7 @@ function liveSpecial(unit) {
 }
 
 function showLiveHint(text, error = false) {
+  if (error) field?.notice(text, true);
   if (live.hint.textContent !== text) live.hint.textContent = text;
   live.hint.classList.toggle("is-error", error);
 }
@@ -765,7 +810,7 @@ function updateLiveSelection(force = false) {
   live.special.dataset.kind = kind ?? "";
   if (kind) live.special.textContent = t(kind === "hero_ability" ? "live_use_ability" : "live_release_siege");
   if (liveCanDeploy() && (force || !live.hint.classList.contains("is-error"))) {
-    const place = compactPanels.matches ? "choose_deployment_mobile" :
+    const place = compactPanels.matches && !bottomTroops() ? "choose_deployment_mobile" :
       unit?.kind === "troop" ? "live_hold_troop" : "choose_deployment_tile";
     const hint = unit && liveCount(unit) ? place :
       kind ? "live_use_special" : liveState.status === "preparing" ? "live_scout" : "live_choose_unit";
@@ -899,9 +944,14 @@ function receiveLiveState(next, cause) {
   drawLiveState(next);
   updateLiveSelection(cause === "command" || previousStatus !== next.status);
   showIdleStatus();
+  const receipt = next.events?.at(-1);
+  if (cause === "command" && receipt?.x != null) {
+    if (receipt.status === "rejected") field?.notice(t("field_blocked"), true);
+    else if (receipt.status === "applied") field?.notice("");
+  }
   if (cause === "start") {
     setup.scrollTop = 0;
-    (scouting ? live.finish : live.pause).focus({ preventScroll: true });
+    (field?.active() ? document.getElementById("board") : scouting ? live.finish : live.pause).focus({ preventScroll: true });
   }
 }
 
@@ -909,8 +959,11 @@ function reportLiveError(error, { poll, lost, starting }) {
   if (lost || starting) {
     resetLive();
     showStatus(error.message || t("engine_no_reply"), true);
-  } else if (poll) showStatus(t("engine_no_reply"), true);
-  else showLiveHint(error.message || t("engine_no_reply"), true);
+    field?.notice(error.message || t("engine_no_reply"), true);
+  } else if (poll) {
+    showStatus(t("engine_no_reply"), true);
+    field?.notice(t("engine_no_reply"), true);
+  } else showLiveHint(error.message || t("engine_no_reply"), true);
 }
 
 function resetLive() {
@@ -921,6 +974,7 @@ function resetLive() {
   ratePending = false;
   showCustomSpeed(false);
   liveInventory.clear();
+  activating.clear();
   liveEventSignature = "";
   live.events.hidden = true;
   live.events.replaceChildren();
@@ -933,6 +987,7 @@ function resetLive() {
 }
 
 function showComposition(updateSieges = true) {
+  if (updateSieges) updateSiegePicker();
   const army = deploymentUnits();
   const composition = troopPreview?.composition ?? compositions.get(selector.value);
   const heroes = new Map((composition?.heroes ?? []).map(hero => [hero.id, hero]));
@@ -948,13 +1003,13 @@ function showComposition(updateSieges = true) {
     return row;
   }));
   updateUnitCards();
-  if (updateSieges) updateSiegePicker();
 }
 
 function buildUnitCard(card, unit, loadout) {
   card.className = "unit-card";
   card.dataset.source = unit.source_id;
   card.dataset.kind = unit.kind;
+  if (unit.kind !== "recall") card.dataset.level = unit.level;
   const details = document.createElement("div");
   details.className = "unit-details";
   const name = document.createElement("strong");
@@ -972,10 +1027,19 @@ function buildUnitCard(card, unit, loadout) {
   card.dataset.hint = [name.textContent, details.querySelector(".unit-level")?.textContent,
     card.getAttribute("aria-description")].filter(Boolean).join(" · ");
   card.append(unitPortrait(unit, loadout), details, count);
+  if (nativeViewer && specialOrders[unit.kind] && card.tagName === "BUTTON") {
+    card.dataset.description = card.dataset.hint;
+    const health = document.createElement("progress");
+    health.className = "unit-health";
+    health.setAttribute("aria-hidden", "true");
+    health.hidden = true;
+    card.append(health);
+  }
   return count;
 }
 
 function showOrderHint(text, error = false) {
+  if (error) field?.notice(text, true);
   if (!error && mode.value !== "live") document.getElementById("orders").textContent = text;
   orderHint.hidden = !error && text === t("choose_deployment_troop");
   orderHint.textContent = text;
@@ -1011,7 +1075,7 @@ function renderOrders() {
     orderCount.max = unit.kind === "siege" ? 1 : remainingTroops(unit);
     orderCount.value = Math.max(1, Math.min(Number(orderCount.value) || 1, remainingTroops(unit)));
   }
-  const placementHint = compactPanels.matches ? "choose_deployment_mobile" : "choose_deployment_tile";
+  const placementHint = compactPanels.matches && !bottomTroops() ? "choose_deployment_mobile" : "choose_deployment_tile";
   showOrderHint(!action.hidden ? t("choose_action_time", { troop: troopName(unit.source_id) }) :
     unit && remainingTroops(unit) ? t(placementHint, { troop: troopName(unit.source_id) }) : t("choose_deployment_troop"));
   for (const card of units.querySelectorAll("button")) {
@@ -1035,6 +1099,34 @@ function resetPlan() {
   renderOrders();
   resetReplay();
 }
+
+// A complete, non-persistent practice roster for the 19.32.18 field.
+// Keep the version-specific heroes and loadouts out of the shared examples.
+const deploymentPractice = {
+  format_version: 2,
+  units: [
+    {id:4000000, level:12, count:18}, {id:4000001, level:13, count:5},
+    {id:4000004, level:12, count:3}, {id:4000005, level:11, count:8},
+    {id:4000006, level:12, count:2}, {id:4000007, level:9, count:4},
+    {id:4000008, level:11, count:3}, {id:4000013, level:13, count:1},
+    {id:4000015, level:7, count:2},
+  ],
+  heroes: [
+    {id:"Barbarian King", level:95, pet:{id:"Phoenix", level:8}},
+    {id:"Archer Queen", level:95, pet:{id:"Unicorn", level:8}},
+    {id:"Grand Warden", level:70, pet:{id:"Frosty", level:8}},
+    {id:"Royal Champion", level:45, pet:{id:"Diggy", level:8}},
+  ],
+  spells: [
+    {id:26000002, level:6, count:2}, {id:26000005, level:7, count:2},
+    {id:26000009, level:9, count:1}, {id:26000010, level:6, count:1},
+    {id:26000035, level:3, count:1},
+  ],
+  sieges: [
+    {id:4000051, level:5, count:1, garrison:[{id:4000003, level:12, count:2}]},
+    {id:4000052, level:4, count:1},
+  ],
+};
 
 async function loadExamples() {
   catalogueRequested = true;
@@ -1085,6 +1177,7 @@ async function loadExamples() {
       const group = document.createElement("optgroup");
       group.label = t("local_examples");
       for (const example of catalogue.examples) addComposition(example.name, example.document, group);
+      if (nativeViewer) addComposition(t("army_deployment_practice"), deploymentPractice, group);
       selector.querySelector("option").after(group);
       if (!selector.value) selector.value = group.firstElementChild.value;
     }
@@ -1232,7 +1325,11 @@ function replayReserveTimeline(inventory) {
     count.textContent = `×${unit.count.toLocaleString(locale)}`;
     return { card, count };
   });
-  reserveUnits.replaceChildren(...cards.map(({ card }) => card));
+  // Replay spends refer to indices in the original inventory. Reorder
+  // only the DOM nodes, never the indexed cards or the replay data.
+  const row = cards.map(({ card }) => card);
+  if (nativeViewer && bottomTroops()) row.sort((a, b) => byKind(a.dataset.kind, b.dataset.kind));
+  reserveUnits.replaceChildren(...row);
   reserveCount.value = total.toLocaleString(locale);
   replayReserve.hidden = false;
   return tick => {
@@ -1242,7 +1339,7 @@ function replayReserveTimeline(inventory) {
       const { card, count } = cards[index];
       remaining[index] -= 1;
       total -= 1;
-      count.textContent = `${remaining[index]}/${roster[index].count}`;
+      count.textContent = nativeViewer && bottomTroops() ? `×${remaining[index]}` : `${remaining[index]}/${roster[index].count}`;
       card.toggleAttribute("data-spent", remaining[index] === 0);
     }
     reserveCount.value = total.toLocaleString(locale);
@@ -1332,7 +1429,7 @@ async function playReplay(replay, responseMs, file, controller) {
     const mismatch = replay.matchesRecording === false;
     showStatus(t(mismatch ? "live_replay_mismatch" : score.scoreFinalized ? "replay_finished" : "replay_horizon"), mismatch);
     replayDrawn = replay.frames.length > 0 || Boolean(replay.actorFrames?.at(-1)?.[1].length || replay.defenseFrames?.at(-1)?.[1].length);
-    restore.hidden = !replayDrawn;
+    restore.hidden = !replayDrawn && (!nativeViewer || replayReserve.hidden || Boolean(importedReplay));
     result.hidden = false;
     pauseReplay.hidden = true;
     finalResult.hidden = true;
@@ -1527,9 +1624,14 @@ launch.addEventListener("click", () => {
   if (mode.value === "live") void startLiveAttack(attack);
   else if (orders.length) void requestReplay("/api/inference", { ...attack, orders });
 });
+live.siege.addEventListener("change", () => {
+  showComposition(false);
+  updateLaunch();
+});
 mode.addEventListener("change", () => {
   resetLive();
   selectedSource = null;
+  showComposition(false);
   renderOrders();
   resetReplay();
   setup.scrollTop = 0;
@@ -1602,11 +1704,23 @@ live.finish.addEventListener("click", async () => {
     launch.focus({ preventScroll: true });
   }
 });
-live.special.addEventListener("click", () => {
-  const kind = live.special.dataset.kind;
-  if (selectedSource && kind && liveState?.status === "running") {
-    void battle.send({ action: { kind, source_id: selectedSource } });
+async function activate(unit) {
+  const kind = liveSpecial(unit);
+  if (!kind || liveControlPending || liveState?.status !== "running" || activating.has(unit.source_id)) return;
+  const session = liveState.id;
+  activating.add(unit.source_id);
+  updateUnitCards();
+  try {
+    await battle.send({ action: { kind, source_id: unit.source_id } });
+  } finally {
+    if (liveState?.id === session) {
+      activating.delete(unit.source_id);
+      updateUnitCards();
+    }
   }
+}
+live.special.addEventListener("click", () => {
+  void activate(deploymentUnits().find(unit => unit.source_id === selectedSource));
 });
 live.replay.addEventListener("click", () => {
   if (liveState?.recordingAvailable && !activeReplay) {
@@ -1658,11 +1772,17 @@ stripAction.addEventListener("click", () => {
   if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
 });
 restore.addEventListener("click", () => {
-  replayStrip.hidden = true;
-  homeScore();
-  setReplayFrame(null);
-  replayDrawn = false;
-  restore.hidden = true;
+  if (nativeViewer && !importedReplay) {
+    // Release the read-only reserve as well as the last frame. Otherwise
+    // the deployment list remains hidden after returning to the village.
+    resetReplay();
+  } else {
+    replayStrip.hidden = true;
+    homeScore();
+    setReplayFrame(null);
+    replayDrawn = false;
+    restore.hidden = true;
+  }
   launch.focus({ preventScroll: true });
 });
 // The map can become interactive before this module finishes loading.
@@ -1700,8 +1820,14 @@ units.addEventListener("click", event => {
   const unit = deploymentUnits().find(troop => String(troop.source_id) === card.dataset.source);
   if (!unit) return;
   if (mode.value === "live") {
+    void battle.stopHold();
+    if (nativeViewer && bottomTroops() && liveSpecial(unit)) {
+      void activate(unit);
+      return;
+    }
     selectedSource = selectedSource === unit.source_id ? null : unit.source_id;
     updateLiveSelection(true);
+    field?.notice("");
     return;
   }
   if (planner.hidden) return;
@@ -1712,6 +1838,7 @@ units.addEventListener("click", event => {
   if (!result.hidden) resetReplay();
   selectedSource = selectedSource === unit.source_id ? null : unit.source_id;
   renderOrders();
+  if (selectedSource) field?.notice(card.querySelector("strong").textContent + " · " + t("short_level", {level:unit.level}));
 });
 document.addEventListener("village-deployment-hold", event => {
   const { phase, tile } = event.detail;
@@ -1751,7 +1878,6 @@ document.addEventListener("village-deployment-tile", event => {
   } else {
     orders.push({ kind: unit.kind, source_id: unit.source_id, count, x, y, second });
     if (!remainingTroops(unit) && !specialOrders[unit.kind]) selectedSource = null;
-    showComposition();
     renderOrders();
     resetReplay();
   }
@@ -1776,7 +1902,6 @@ orderList.addEventListener("click", event => {
   if (specialOrders[removed.kind]) {
     orders = orders.filter(order => order.kind !== specialOrders[removed.kind] || order.source_id !== removed.source_id);
   }
-  showComposition();
   renderOrders();
   resetReplay();
 });

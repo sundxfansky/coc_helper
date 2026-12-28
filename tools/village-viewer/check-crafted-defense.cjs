@@ -18,8 +18,18 @@ async function main() {
     await page.goto(base + '/?lang=zh-CN');
     await page.waitForFunction(() => document.querySelector('#layout-select').title.includes('50 × 50'));
 
-    // The bundled TH18 sample places its Crafting Station at (23, 27).
-    await page.mouse.click(640, 516);
+    // Pick the station by tile, independent of the height of the troop bar.
+    // This viewport fits the 50 × 50 plan between the map toolbars.
+    await page.locator('#composition-units button').first().waitFor();
+    await page.locator('#view-plan').click();
+    const point = await page.locator('#board').evaluate(board => {
+      const top = document.querySelector('.map-toolbar').getBoundingClientRect().bottom + 4;
+      const bottom = document.querySelector('.viewport-footer').getBoundingClientRect().top - 8;
+      const bounds = board.getBoundingClientRect();
+      const cell = (bottom - top) / 50;
+      return { x: bounds.left + bounds.width / 2 - cell * .5, y: top + cell * 28.5 };
+    });
+    await page.mouse.click(point.x, point.y);
     const picker = page.locator('#defense-entity-414');
     await picker.waitFor();
     const actual = await picker.locator('option').evaluateAll(options => options.slice(1).map(option => option.value));

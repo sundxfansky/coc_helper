@@ -167,6 +167,23 @@
       </div>
 {{preparation}}
       <div id="file-notice" role="status" hidden></div>
+      <section id="battle-field" aria-label="{{attack_live}}" hidden>
+        <div class="field-village">
+          <img id="field-hall" alt="" hidden>
+          <div><strong id="field-layout"></strong><span id="field-army"></span></div>
+        </div>
+        <div class="field-options">
+          <button type="button" id="field-pause" hidden>
+            <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/papicons.svg#attack-pause"/></svg>
+            <span>{{live_pause}}</span>
+          </button>
+          <button type="button" id="field-tools" title="{{field_controls}}" aria-label="{{field_controls}}">
+            <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6m4 0h8M3 18h10m4 0h4M3 12h1m4 0h13"/><circle cx="11" cy="6" r="2"/><circle cx="15" cy="18" r="2"/><circle cx="6" cy="12" r="2"/></svg>
+          </button>
+        </div>
+        <button type="button" id="field-finish"></button>
+      </section>
+      <div id="field-hint" role="status" hidden></div>
       <div class="camera map-tools" role="group" aria-label="{{camera}}">
         <button type="button" id="view-iso" title="{{isometric}}" aria-label="{{isometric}}" aria-pressed="true"><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></button>
         <button type="button" id="view-plan" title="{{top_down}}" aria-label="{{top_down}}" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></button>
@@ -378,6 +395,7 @@
                 <span>{{live_finish}}</span>
               </button>
               <button type="button" class="panel-toggle" id="live-special" hidden></button>
+              <button type="button" class="panel-toggle" id="field-focus" hidden>{{field_focus}}</button>
             </div>
           </div>
           <div class="live-actions" id="live-recording" hidden>
