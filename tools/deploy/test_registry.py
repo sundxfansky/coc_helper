@@ -172,6 +172,32 @@ class Registry(unittest.TestCase):
             self.assertEqual(dest.read_bytes(), b"do not touch")
             inspect.assert_not_called()
 
+    def test_offline_docker_host_publish_cleans_up_on_error(self):
+        image = dict(metadata("runtime"), Id="runtime-id")
+        files = []
+
+        def capture(args, env=None, check=False):
+            if args[0] == "docker":
+                self.assertEqual(args[1:4], ["image", "save", "-o"])
+                self.assertEqual(args[-1], "runtime-id")
+                files.append(Path(args[4]))
+                files[-1].write_bytes(b"image")
+            else:
+                self.assertEqual(args, ["crane", "push", str(files[0]), REPO + ":" + deploy.RESOURCES,
+                                        "--platform", "linux/amd64"])
+                files.append(Path(env["DOCKER_CONFIG"]) / "config.json")
+                self.assertNotIn("DOCKERHUB_TOKEN", env)
+                self.assertTrue(all(f.exists() for f in files))
+                raise OSError("simulated outage")
+
+        with patch.dict(os.environ, DOCKERHUB_TOKEN="test", DOCKER_HOST="unix:///fake.sock"), \
+                patch.object(images, "require_private"), patch.object(images.shutil, "which", return_value="/usr/bin/crane"), \
+                patch.object(images, "check_content"), \
+                patch.object(images.subprocess, "check_output", return_value=json.dumps([image])), \
+                patch.object(images.subprocess, "run", side_effect=capture), self.assertRaisesRegex(OSError, "simulated"):
+            images.publish(REPO, "runtime", "developer", via_crane=True)
+        self.assertFalse(any(f.exists() for f in files))
+
     def test_accept_only_known_overlays(self):
         with installation():
             self.assertIsNone(deploy.first_state(REPO)["current"]["overlay"])

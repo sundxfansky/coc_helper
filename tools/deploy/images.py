@@ -142,7 +142,9 @@ def check_content(image_id, role):
                         "assert os.path.isfile('/app/tools/village-viewer/serve_intl.py')"], check=True)
 
 
-def publish(repository, role, username, source=None):
+def publish(repository, role, username, source=None, *, via_crane=False):
+    if via_crane and not shutil.which("crane"):
+        raise ValueError("--via-crane requires crane on the host PATH")
     token = os.environ.pop("DOCKERHUB_TOKEN", None)
     roles = ("runtime", "app") if role == "release" else (role,)
     pending = []
@@ -167,6 +169,16 @@ def publish(repository, role, username, source=None):
         config.touch(mode=0o600)
         config.write_text(json.dumps({"auths": {"https://index.docker.io/v1/": {"auth": auth}}}))
         for _, image, tags in pending:
+            if via_crane:
+                # The Colima VM can be offline while the Mac has registry access.
+                # Export the checked image ID locally and send it from the host.
+                tar = str(Path(folder) / "image.tar")
+                subprocess.run(["docker", "image", "save", "-o", tar, image["Id"]], check=True)
+                for tag in tags:
+                    subprocess.run(["crane", "push", tar, repository + ":" + tag, "--platform", "linux/amd64"],
+                                   env=env, check=True)
+                os.unlink(tar)
+                continue
             for tag in tags:
                 dest = repository + ":" + tag
                 subprocess.run(["docker", "tag", image["Id"], dest], env=env, check=True)
@@ -182,9 +194,10 @@ def main():
     parser.add_argument("--revision", default="local")
     parser.add_argument("--username", default=os.environ.get("DOCKERHUB_USERNAME"))
     parser.add_argument("--source", type=repo_name, help="Local image repository to use for push commands")
+    parser.add_argument("--via-crane", action="store_true", help="Push from the host when Docker has no network access")
     args = parser.parse_args()
-    if args.source and not args.action.startswith("push-"):
-        parser.error("--source requires a push command")
+    if (args.source or args.via_crane) and not args.action.startswith("push-"):
+        parser.error("--source and --via-crane require a push command")
     if args.action == "build-app":
         build_app(args.repository, args.revision)
     elif args.action == "build-runtime":
@@ -192,7 +205,8 @@ def main():
     elif args.action == "export-runtime":
         export_runtime(args.repository, args.zip)
     else:
-        publish(args.repository, args.action.split("-")[1], args.username or args.repository.split("/")[0], args.source)
+        publish(args.repository, args.action.split("-")[1], args.username or args.repository.split("/")[0],
+                args.source, via_crane=args.via_crane)
 
 
 if __name__ == "__main__":

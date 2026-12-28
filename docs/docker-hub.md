@@ -57,6 +57,8 @@ python3 -B tools/deploy/images.py push-release "$COCHELPER_REPOSITORY"
 
 发布时在终端的隐藏提示中输入有读写权限的 Docker Hub 令牌。组织仓库用 `--username 个人用户名`。脚本通过 Docker Hub API 核对仓库名和私有状态，检查两份镜像的平台、构建号、程序内容和实际 ZIP，再依次推送资源、程序提交标签及程序更新标签。也可单独执行 `push-runtime` 或 `push-app`。如果镜像已加载为 `local/cochelper`，可直接运行 `python3 -B tools/deploy/images.py push-release "$COCHELPER_REPOSITORY" --source local/cochelper`。
 
+如果 Docker 虚拟机无法连接 Docker Hub，而宿主机可以联网，可在宿主机安装 [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) 并给发布命令加上 `--via-crane`。此模式会把验证过的镜像按 ID 暂存为 tar，再通过宿主机上传。请预留约 1 GiB 临时空间。仓库私有性检查和令牌使用方式保持一致。
+
 ## 让 master 自动发布程序
 
 在自己的 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中设置以下配置。只给可信维护者写入 `master` 和修改发布工作流的权限。
