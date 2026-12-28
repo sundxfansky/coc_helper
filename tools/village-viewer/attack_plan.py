@@ -102,6 +102,18 @@ def merge_castle_spells(army):
     return {**army, "spells": list(rows.values())}
 
 
+def battle_army(army):
+    """Turn the separate camp and castle stock into one playable set of cards."""
+    castle = army.get("castle")
+    if not castle:
+        return army
+    # Multiple copies (including a donated copy of the same machine) are alternatives.
+    sieges = {row["id"]: row for row in army["sieges"]}
+    for siege in castle.get("sieges", []):
+        sieges.setdefault(siege["id"], siege)
+    return {**merge_castle_spells(army), "sieges": list(sieges.values())}
+
+
 def _native(levels, level):
     return levels[level if level in levels else max(levels)] - 1
 
@@ -185,19 +197,10 @@ def populate_attacker(avatar, army, library, siege, *, army_town_hall=None, equi
         upgrade = catalogue["sieges"][identity]["nativeLevels"][siege["level"]] - 1
         avatar["sieges"] = [avatar_entry(identity, 1)]
         avatar["sieges_upgrades"] = [avatar_entry(identity, upgrade)]
-        garrison = siege.get("garrison", [])
-        avatar["alliance_units"] = [
-            {"id": row["id"], "cnt": row["count"], "lvl": catalogue["units"][row["id"]]["nativeLevels"][row["level"]] - 1}
-            for row in garrison
-        ]
-        if garrison:
-            castle_level, capacity = (library.garrison_limits(army_town_hall) if army_town_hall is not None
-                                      else (library.garrison_level, library.garrison_capacity))
-            used = sum(catalogue["units"][row["id"]]["space"] * row["count"] for row in garrison)
-            if used > capacity:
-                raise MessageError("editor_garrison_capacity", capacity=capacity)
-            avatar.update(castle_lvl=castle_level, castle_total=capacity, castle_used=used)
-    units = castle_troops(army, siege) if castle else []
+    units = siege.get("garrison", []) if siege else []
+    if castle and not units:
+        units = castle_troops(army, siege)
+    avatar["alliance_units"] = []
     if units:
         castle_level, capacity = (library.garrison_limits(army_town_hall) if army_town_hall is not None
                                   else (library.garrison_level, library.garrison_capacity))
@@ -236,10 +239,12 @@ def populate_attacker(avatar, army, library, siege, *, army_town_hall=None, equi
 
 
 def compile_attack(document, scene, composition, orders, library, *, army_town_hall=None, equipment_town_hall=None):
-    army = library.normalize(composition)
+    army = battle_army(library.normalize(composition))
     if not isinstance(orders, list) or not 1 <= len(orders) <= MAX_UNITS:
         raise MessageError("orders_required")
     inventory = {(kind, row["id"]): row for kind, (group, _) in DEPLOYMENTS.items() for row in army[group]}
+    if castle_troops(army, None):
+        inventory["castle", CASTLE_DATA] = {"level": 1}
     remaining = Counter({key: row.get("count", 1) for key, row in inventory.items()})
     checked = []
     for order in orders:
@@ -250,7 +255,7 @@ def compile_attack(document, scene, composition, orders, library, *, army_town_h
         if (type(kind) is not str or type(source) not in (str, int) or type(second) is not int
                 or not 0 <= second < BATTLE_SECONDS):
             raise MessageError("order_values")
-        if kind not in DEPLOYMENTS and kind not in ACTIVATIONS and kind != "recall":
+        if kind not in DEPLOYMENTS and kind not in ACTIVATIONS and kind not in ("recall", "castle"):
             raise MessageError("unsupported_attack_order")
         checked.append((second, source, kind, order))
     checked.sort(key=lambda item: item[0])
@@ -287,10 +292,11 @@ def compile_attack(document, scene, composition, orders, library, *, army_town_h
                 raise MessageError("order_blocked", x=x, y=y)
             if count > remaining[kind, source]:
                 raise MessageError("order_army_limit", id=source)
-            if kind == "siege":
-                if siege is not None or count != 1:
+            if kind in ("siege", "castle"):
+                if siege is not None or count != 1 or remaining.get(("castle", CASTLE_DATA)) == 0:
                     raise MessageError("one_siege_per_battle")
-                siege = entry
+                if kind == "siege":
+                    siege = entry
             elif kind == "hero":
                 deployed_heroes.add(source)
             elif kind == "spell" and source == RECALL_SPELL:
@@ -308,6 +314,6 @@ def compile_attack(document, scene, composition, orders, library, *, army_town_h
         events.extend([event] * count)
         commands.extend([command] * count)
     populate_attacker(document["attacker"], army, library, siege, army_town_hall=army_town_hall,
-                      equipment_town_hall=equipment_town_hall)
+                      equipment_town_hall=equipment_town_hall, castle=True)
     document["cmd"] = commands
     return events

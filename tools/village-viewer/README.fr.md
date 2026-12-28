@@ -145,6 +145,7 @@ Ces étapes concernent le village principal avec le moteur natif en cours d’ex
    l’orientation, le mode de tir, les munitions ou la garnison.
 3. Ouvre le panneau **Attaque**. Choisis une composition, importe un lien
    d’armée ou un JSON, ou ouvre l’éditeur pour créer ton armée.
+   Les liens officiels `CopyArmy` conservent l’ordre des héros, leurs équipements et leurs familiers. Comme ils ne précisent pas les niveaux, l’import utilise les niveaux maximaux de la version installée. Survole une carte ou fais un appui long pour consulter son contenu. Le total des sorts inclut les dons, indiqués par le badge CDC. Déploie les renforts ensemble ou dans un seul engin de siège, une fois par attaque.
 4. Dans **Règles du combat**, **Progression de l’armée** permet d’ajuster
    les troupes, héros, sorts, engins et équipements selon un HDV attaquant.
    Les niveaux suivent les plafonds de l’HDV précédent et de l’HDV choisi.

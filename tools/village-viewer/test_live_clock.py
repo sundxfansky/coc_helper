@@ -5,7 +5,8 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 from serve import LiveOrders
-from live_battle import LiveBattle
+from attack_plan import CASTLE_DATA
+from live_battle import CASTLE_SPAWN_TICKS, LiveBattle
 from localization import MessageError
 
 
@@ -75,6 +76,37 @@ class LiveClockTests(unittest.TestCase):
             pool.accepts = True
             accepted = battle.step(request)
             self.assertEqual((accepted["status"], accepted["tick"]), ("running", 1))
+
+    def test_castle_waits_for_a_new_passenger_before_starting_the_clock(self):
+        ice = 4_000_058
+        self.pool.accepts = None
+        orders = self.battle.orders
+        orders.inventory["castle", CASTLE_DATA] = {"level": 1}
+        orders.remaining["castle", CASTLE_DATA] = 1
+        self.battle.document["attacker"] = {"alliance_units": [{"id": ice, "cnt": 4}]}
+        request = {"action": {"kind": "castle", "source_id": CASTLE_DATA, "x": 1, "y": 2}}
+        old = [10, ice, 500, 500, 100, 100]
+        self.battle.actors = [old]
+        step = self.pool.live_step
+        spawn = False
+
+        def step_with_castle(tick, *args, **kwargs):
+            state = step(tick, *args, **kwargs)
+            state["actorFrame"][1].append(old)
+            if spawn and tick > 1:
+                state["actorFrame"][1].append([11, ice, 768, 1280, 100, 100])
+            return state
+
+        with patch("live_battle.sleep", self.clock.advance), patch.object(self.pool, "live_step", step_with_castle):
+            refused = self.battle.step(request)
+            self.assertEqual((refused["status"], refused["tick"]), ("preparing", 0))
+            self.assertEqual(orders.remaining["castle", CASTLE_DATA], 1)
+            spawn = True
+            accepted = self.battle.step(request)
+            self.assertEqual((accepted["status"], accepted["tick"]), ("running", CASTLE_SPAWN_TICKS))
+            self.assertEqual(accepted["events"][-1]["status"], "applied")
+            self.assertEqual(orders.remaining["castle", CASTLE_DATA], 0)
+            self.assertEqual(len(self.battle.document["cmd"]), 1)
 
     def test_fast_commands_respect_tick_boundaries(self):
         with patch("live_battle.sleep", self.clock.advance):

@@ -100,7 +100,7 @@ def cards(doc, groups):
     for _, slot in inventory["spends"]:
         inventory["roster"][slot]["count"] -= 1
     available = [row for row in inventory["roster"] if row["count"] and
-                 not (row["kind"] == "siege" and any(o["kind"] == "siege" for o in orders))]
+                 not (row["kind"] == "siege" and any(o["kind"] in ("siege", "castle") for o in orders))]
     spent = {(o["kind"], o["sourceId"]) for o in orders}
     for o in orders:
         kind = {"hero": "hero_ability", "siege": "siege_release"}.get(o["kind"])

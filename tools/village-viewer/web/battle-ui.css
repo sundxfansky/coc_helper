@@ -184,6 +184,9 @@
   scroll-snap-type:none; list-style:none; align-self:stretch; scroll-padding-inline:3px;
 }
 .deployment-strip .composition-units > * { flex-shrink:0; height:calc(var(--portrait-size) * 1.25); }
+/* Three attachment slots and donation labels need more room than a plain
+   44px portrait. Let the strip scroll instead of clipping a skill name. */
+.deployment-strip .composition-units :is(li,.unit-card):has(.unit-loadout,.unit-donation) { min-width:58px; }
 .deployment-strip .unit-card { --header:#3d83cf; --mid:#8ec0f6; --shade:#244774; }
 #viewport .deployment-strip .composition-units .unit-card {
   isolation:isolate; height:calc(var(--portrait-size) * 1.25);
@@ -195,6 +198,9 @@
 }
 .deployment-strip .composition-units .unit-card[data-kind=siege] {
   --header:#5a94c8; --mid:#98cced; --shade:#354364;
+}
+.deployment-strip .composition-units .unit-card[data-kind=castle] {
+  --header:#b76b2c; --mid:#ffc875; --shade:#633124;
 }
 .deployment-strip .composition-units .unit-card[data-kind=spell],
 .deployment-strip .composition-units .unit-card[data-kind=recall] {
@@ -211,6 +217,9 @@
   pointer-events:none; -webkit-user-drag:none;
 }
 .deployment-strip .composition-units [data-kind=hero] .unit-portrait > img { height:100%; }
+.deployment-strip .composition-units [data-kind=hero] .unit-portrait:has(.unit-loadout) > img {
+  inset:auto 0 0; height:76%;
+}
 .deployment-strip .composition-units :is([data-kind=spell],[data-kind=recall],[data-kind=siege]) .unit-portrait > img {
   object-fit:contain; object-position:center;
 }
@@ -230,18 +239,32 @@
 .deployment-strip .unit-card[data-kind=hero]::after { background:linear-gradient(#cf77e3,#812098); border-color:#ffdeff; }
 .deployment-strip .unit-card[data-kind=siege]::after { background:linear-gradient(#ffca5f,#c2740e); border-color:#fff3a2; }
 .deployment-strip .unit-card .unit-loadout {
-  inset:4% auto auto 4%; width:33%; height:27%; clip-path:none; overflow:visible;
+  inset:3% 3% auto; width:auto; height:23%; clip-path:none; overflow:visible;
+  gap:2%; pointer-events:none;
 }
-.deployment-strip .unit-loadout-item[data-kind=equipment] { display:none; }
-.deployment-strip .unit-loadout-item[data-kind=pet] {
-  width:100%; height:100%; flex:auto; background:#f3e3b9; border:1px solid #3e2a2b; overflow:hidden;
-  box-shadow:0 1px 2px #0009; padding:0;
+.deployment-strip .unit-card .unit-loadout-item {
+  flex:0 0 32%; height:100%; padding:0; overflow:hidden; place-content:center;
+  font-size:clamp(7px,calc(var(--portrait-size) * .136),14px);
+  border:1px solid #bedcff; background:linear-gradient(#4479b6,#1d3b69); color:white;
+  text-shadow:0 1px 1px #000c; box-shadow:0 1px 2px #0009;
+}
+.deployment-strip .unit-card .unit-loadout-item[data-rarity=epic] {
+  background:linear-gradient(#9754c1,#4a226a); border-color:#f3c7ff;
+}
+.deployment-strip .unit-card .unit-loadout-item[data-kind=pet] {
+  order:-1; background:#f3e3b9; border-color:#ffda78; color:#321c0a; text-shadow:none;
 }
 .deployment-strip .unit-loadout-item[data-kind=pet] img { object-fit:cover; }
+.deployment-strip .unit-card .unit-donation {
+  inset:auto 4% 4% auto; font-size:clamp(8px,calc(var(--portrait-size) * .14),14px);
+  max-width:61%; padding:2px; overflow:hidden; text-overflow:ellipsis;
+}
+.deployment-strip .unit-card[data-ready] .unit-donation { display:none; }
 .deployment-strip .unit-card .unit-health {
   position:absolute; top:5%; right:4%; width:56%; height:8%; border-radius:6px;
   appearance:none; border:none; overflow:hidden; background:#241c27; box-shadow:0 0 0 1px #160c19;
 }
+.deployment-strip .unit-card:has(.unit-loadout) .unit-health { top:28%; width:92%; height:5%; }
 .unit-health::-webkit-progress-bar { background:#241c27; }
 .unit-health::-webkit-progress-value { background:linear-gradient(#d7ff83,#52b40f); }
 .unit-health::-moz-progress-bar { background:#83e43d; }

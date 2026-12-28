@@ -5,7 +5,7 @@ from collections import Counter
 from functools import lru_cache
 
 from armies import DATABASE, troop_entity
-from attack_plan import (BATTLE_SECONDS, CAST_SPELL, HERO_ABILITY, PLACE_ATTACKER, PLACE_HERO,
+from attack_plan import (BATTLE_SECONDS, CAST_SPELL, CASTLE_DATA, CASTLE_PORTAL, HERO_ABILITY, PLACE_ATTACKER, PLACE_HERO,
                          RECALL_GROUP_LIMIT, RECALL_SPELL, REDEPLOY_RECALL, SIEGE_RELEASE,
                          TILE_UNITS, TICK_MS, tick_at_second)
 from crafted_defenses import crafted_catalogue, crafted_replay_fields
@@ -22,7 +22,7 @@ COLLECTIONS = {
     "heroFlags": ("hero_flags", None),
     "obstacles": ("obstacle", None),
 }
-COMMANDS = {PLACE_ATTACKER: "troop", CAST_SPELL: "spell", PLACE_HERO: "hero",
+COMMANDS = {PLACE_ATTACKER: "troop", CAST_SPELL: "spell", PLACE_HERO: "hero", CASTLE_PORTAL: "castle",
             HERO_ABILITY: "hero_ability", SIEGE_RELEASE: "siege_release", REDEPLOY_RECALL: "recall"}
 HERO_NAMES = {identity: name for name, identity in HERO_DATA.items()}
 
@@ -185,6 +185,13 @@ def recording_orders(document, groups):
             continue
         source = integer(payload.get("d"), 1, 2**31 - 1)
         kind = COMMANDS[code]
+        if code == CASTLE_PORTAL:
+            if source != CASTLE_DATA:
+                raise invalid()
+            events.append({"kind": kind, "sourceId": source, "level": 1, "tick": tick,
+                           **{axis: integer(payload.get(axis), 0, 50 * TILE_UNITS - 1) / TILE_UNITS
+                              for axis in ("x", "y")}})
+            continue
         if kind == "troop" and source in groups["sieges"]:
             kind = "siege"
         level_index = levels.get(source, 0)
@@ -240,6 +247,10 @@ def recording_inventory(document, orders, groups):
             slots[kind, key] = len(roster)
             roster.append({"kind": kind, "source_id": key, "level": visual_level, "count": count})
 
+    # A directly deployed garrison spends one card, regardless of the troop count.
+    if any(order.get("kind") == "castle" for order in orders):
+        slots["castle", CASTLE_DATA] = len(roster)
+        roster.append({"kind": "castle", "source_id": CASTLE_DATA, "level": 1, "count": 1})
     spends = []
     remaining = [entry["count"] for entry in roster]
     for order, command in zip(orders, document["cmd"], strict=True):

@@ -146,6 +146,7 @@ The steps below cover the Home Village with the native worker running.
 3. Open **Attack**. Import an army link or JSON, choose a saved army, or
    open the **Army composition editor**. Format 2 supports spells,
    heroes, equipment, pets and siege garrisons. Format 1 contains camp troops.
+   Official `CopyArmy` links preserve hero order, equipment and pets. Links omit levels, so imports use the highest levels in the installed build. Hover or long-press a deployment card to inspect its loadout or reinforcements. Spell counts include donations, marked with a CC badge. Deploy the garrison together or inside one siege machine, once per attack.
 4. In **Battle rules**, choose a modifier or set **Army progression** to
    adjust troops, heroes, spells, hero equipment and siege machines.
    The selected attacking Town Hall can differ from the village's.

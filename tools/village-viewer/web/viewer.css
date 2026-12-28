@@ -512,6 +512,8 @@ h1 { margin: 0; font-size: 17px; font-weight: 600; }
 .unit-loadout-item {
   display: grid;
   place-items: center;
+  font: 700 8px/1 system-ui, sans-serif;
+  white-space: nowrap;
   flex: 0 1 17px;
   block-size: 17px;
   min-width: 0;
@@ -523,6 +525,18 @@ h1 { margin: 0; font-size: 17px; font-weight: 600; }
 }
 .unit-loadout-item[data-kind="pet"] { border-color: #68794c; color: var(--accent); }
 .unit-loadout-item :is(img, svg) { position: static; display: block; width: 100%; height: 100%; object-fit: contain; }
+.unit-donation {
+  position: absolute;
+  top: 4px;
+  left: 3px;
+  padding: 2px 3px;
+  border: 1px solid #ffdf96;
+  border-radius: 4px;
+  color: #fff5cf;
+  background: #673916;
+  font: 700 10px/1 system-ui, sans-serif;
+  white-space: nowrap;
+}
 .composition-units .unit-details { justify-content: center; gap: 0; padding: 4px; }
 .composition-units .unit-details strong {
   display: -webkit-box;
