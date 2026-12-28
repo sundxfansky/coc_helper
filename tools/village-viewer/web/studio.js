@@ -6,6 +6,7 @@ const clock = tick => {
   return `${Math.floor(centiseconds / 6000)}:${((centiseconds % 6000) / 100).toFixed(2).padStart(5,"0")}`;
 };
 const delta = n => (n > 0 ? "+" : "") + n;
+const pointsDelta = n => t("studio_points", {value:delta(n)});
 const letter = index => index ? "B" : "A";
 const slotName = i => t("attack_panel") + " " + (i + 1);
 const variant = t("studio_variation");
@@ -120,7 +121,8 @@ function shell() {
     <footer>
       <nav>
         <button id="rs-play" class="rs-cta">▶</button>
-        <button id="rs-prev">−5 s</button><button id="rs-next">+5 s</button>
+        <button id="rs-prev">${t("seconds_short",{value:"−5"})}</button>
+        <button id="rs-next">${t("seconds_short",{value:"+5"})}</button>
         <output id="rs-clock"></output>
         <select id="rs-speed" aria-label="${t("studio_speed")}">
           ${[.25,.5,1,2,4,8].map(n => `<option ${n===1?"selected":""} value="${n}">${n}×</option>`).join("")}
@@ -224,7 +226,7 @@ export function installStudio({troopName, portraitFor, ensureCatalogue, finish, 
     }
     if (slots.length === 2) {
       const gain = slots[1].status.pct - slots[0].status.pct;
-      $("diff").textContent = `B − A   ${delta(gain)} pts`;
+      $("diff").textContent = `B − A   ${pointsDelta(gain)}`;
     } else $("diff").textContent = "";
   }
   async function run(work, message = t("studio_simulating")) {
@@ -533,7 +535,7 @@ export function installStudio({troopName, portraitFor, ensureCatalogue, finish, 
     if (data.matchesRecording === false) panel.append(el("p",t("live_replay_mismatch"),"rs-warning"));
     if (m) {
       const change = r.destruction - m.before;
-      panel.append(el("div",`${m.before}% → ${r.destruction}%   ·   ${delta(change)} pts   ·   ${delta(r.stars-m.stars)} ★`,"rs-gain"),
+      panel.append(el("div",`${m.before}% → ${r.destruction}%   ·   ${pointsDelta(change)}   ·   ${delta(r.stars-m.stars)} ★`,"rs-gain"),
         el("small",t("studio_trials", {trials:m.trials})));
     }
     if (slots.length === 2) {
@@ -541,7 +543,7 @@ export function installStudio({troopName, portraitFor, ensureCatalogue, finish, 
       const different = firstOrderChange(x.deployments,y.deployments);
       const points = y.result.destruction-x.result.destruction;
       const diff = (y.result.finalTick-x.result.finalTick)*.016;
-      panel.append(el("p",`B − A    ${delta(points)} pts    ·    ${diff>0?"+":""}${diff.toFixed(2)} s`),
+      panel.append(el("p",`B − A    ${pointsDelta(points)}    ·    ${t("seconds_short",{value:delta(diff.toFixed(2))})}`),
         el("small",x.context===y.context ? t("studio_same") :
           t("studio_different")));
       if (different) {

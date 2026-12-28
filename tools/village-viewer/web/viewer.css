@@ -1251,7 +1251,7 @@ body > .view-message { position: fixed; }
 [data-native-build="190032019"] .attack-title h2 { padding-right: 8px; }
 #native-help { margin: 0; padding: 0 var(--attack-gutter) 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 #replay-seek { width: 100%; min-width: 0; margin: 0; cursor: pointer; accent-color: var(--accent); }
-.replay-progress:has(#replay-pause:not([hidden])) #show-final-result { grid-column: 2; min-width: 100px; }
+.inference-panel .replay-progress:has(#replay-pause[hidden]) { grid-template-columns: minmax(0, 1fr) auto; }
 #game-layout { margin-top: 6px; text-decoration: none; }
 #photo-start { margin-top: 10px; font-size: 13px; }
 #photo-dialog {

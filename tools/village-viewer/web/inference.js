@@ -1526,10 +1526,10 @@ async function playReplay(replay, responseMs, file, controller, controlled = fal
   let sample = 0;
   const timeline = replay.scoreFrames ?? [];
   function pause(paused) {
-    const label = t(paused ? "live_paused" : "replay_running");
+    const label = t(paused ? "playback_paused" : "replay_running");
     showStatus(label);
     document.getElementById("trial-stage").textContent = label;
-    pauseReplay.textContent = t(paused ? "live_resume" : "live_pause");
+    setBattleClock(playback.tick, !paused && replayEffects.checked && !replayEffects.disabled);
     setBattleAnimations(canAnimate, replay.tickMs, paused, replay.visualization.layers.includes("destruction"));
   }
   let jumping = false;
@@ -1554,7 +1554,8 @@ async function playReplay(replay, responseMs, file, controller, controlled = fal
       setMotionEvents(events);
       if (replay.projectileFrames) trackProjectileArcs(replay.projectileFrames, replay.tickMs);
     },
-    clock: (tick, done) => setBattleClock(tick, !done && !jumping && (controlled || replayEffects.checked && !replayEffects.disabled)),
+    clock: (tick, done) => setBattleClock(tick, !done && !jumping &&
+      (controlled || !playback.paused && replayEffects.checked && !replayEffects.disabled)),
     animating: animatingBattle,
     defenses(rows) {
       setReplayDefenses(rows);
@@ -1594,11 +1595,11 @@ async function playReplay(replay, responseMs, file, controller, controlled = fal
       updateReserve(elapsed / replay.tickMs);
       while (timeline[sample+1]?.[0] <= elapsed / replay.tickMs) sample++;
       const [,percent,stars] = timeline[sample] ?? [];
-      showBattleScore(t(playback.paused ? "live_paused" : "replay_running"), percent, stars, formatLiveClock(Math.max(0, Math.ceil((duration-elapsed)/1000))));
+      showBattleScore(t(playback.paused ? "playback_paused" : "replay_running"), percent, stars, formatLiveClock(Math.max(0, Math.ceil((duration-elapsed)/1000))));
       time.value = elapsed;
       if (scrub) seek.value = elapsed;
       stripProgress.value = elapsed;
-      const displayedTime = `${Math.floor(elapsed / 1000)} / ${Math.floor(duration / 1000)} s`;
+      const displayedTime = t("seconds_short", {value:`${Math.floor(elapsed / 1000)} / ${Math.floor(duration / 1000)}`});
       if (clock.textContent !== displayedTime) clock.textContent = displayedTime;
       if (stripClock.textContent !== displayedTime) stripClock.textContent = displayedTime;
     },
@@ -1877,10 +1878,6 @@ document.addEventListener("village-defense-changed", () => {
 for (const button of pauseButtons) button.onclick = () => {
   if (!activePlayback) return;
   activePlayback.setPaused(!activePlayback.paused);
-  if (activePlayback) {
-    setBattleClock(activePlayback.tick, !activePlayback.paused && replayEffects.checked && !replayEffects.disabled);
-    document.getElementById("trial-stage").textContent = t(activePlayback.paused ? "playback_paused" : "replay_running");
-  }
   updateLaunch();
 };
 stripAction.addEventListener("click", () => {

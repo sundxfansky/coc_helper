@@ -271,8 +271,12 @@ def suite(command, report):
     report["nativeBattleExecuted"] = True
     print("三次冷启动一致", score, flush=True)
     cases = report["syntheticLayouts"] = []
+    from verify_reference import verify_archer_town_hall
+
     with ReplayPool(1, worker_command=command) as pool:
         report.update(check_live(pool, template, score))
+        verify_archer_town_hall(pool, template)
+        report["archerTownHallVerified"] = True
         for path in sorted(
             (ROOT / "examples/villages").glob("th*-*.json"),
             key=lambda p: (int(p.name[2:].split("-")[0]), p.name),

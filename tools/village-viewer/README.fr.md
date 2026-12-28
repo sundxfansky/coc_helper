@@ -187,8 +187,8 @@ au maximum et disparaissent à son arrêt.
 
 ## Intégration
 
-L’API locale accepte des documents JSON. Utilise l’en-tête `Accept-Language: en`
-ou remplace la valeur par `fr` pour obtenir les messages et le catalogue en français.
+L’API locale accepte des documents JSON. L’en-tête `Accept-Language` sélectionne
+la langue des messages et du catalogue parmi `fr`, `en` et `zh-CN`.
 
 | Route | Utilisation |
 | --- | --- |
@@ -234,6 +234,13 @@ Depuis la racine du dépôt, utilise Python 3.11 ou plus récent et Node.js 24 o
 python3 -m pip install jsonschema==4.25.1
 python3 -B -m unittest discover -s tools/village-viewer -p 'test_*.py'
 node --test --test-isolation=none 'tools/village-viewer/test-*.mjs'
+```
+
+Une fois le serveur natif 19.32.18 lancé sur le port 8795, attends la fin du combat en cours. Utilise Chrome et Node.js avec Playwright pour tester le déploiement tactile, la chronologie, la comparaison de deux attaques et l’export puis la réouverture d’un replay.
+
+```sh
+node tools/village-viewer/check-deployment-bar.cjs
+node tools/village-viewer/check-replay-studio.cjs
 ```
 
 Les tests qui nécessitent des données locales sont ignorés si ces données

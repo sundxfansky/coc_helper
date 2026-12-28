@@ -117,6 +117,7 @@ async function mobile(page) {
   await page.locator('#live-siege').selectOption('4000051');
   await page.locator('#run-inference').tap();
   await page.locator('#battle-field').waitFor();
+  assert.equal((await (await page.request.get(base + '/health')).json()).liveBusy, true);
   await row(page, 19);
   assert.equal((await page.locator('#board').boundingBox()).y, 0);
   assert.equal(await page.locator('.topbar').isVisible(), false);
@@ -149,6 +150,12 @@ async function mobile(page) {
   assert.equal(await unit.getAttribute('aria-pressed'), 'false');
   await unit.tap();
   const {edge,center} = await points(page);
+  const commands = [];
+  page.on('request', request => {
+    if (!new URL(request.url()).pathname.endsWith('/step')) return;
+    const {action, hold} = request.postDataJSON();
+    if (action || hold) commands.push(action || hold);
+  });
   const starting = {x:edge.x-110, y:edge.y};
   await send('touchStart', edge);
   await send('touchStart', edge, starting);
@@ -156,7 +163,7 @@ async function mobile(page) {
   await send('touchEnd');
   await page.waitForTimeout(250);
   assert.equal(await page.locator('#live-battle').getAttribute('data-phase'), 'preparing');
-  assert.equal(await page.locator('#live-events li').count(), 0);
+  assert.deepEqual(commands, [], 'pinch must not send a deployment');
   await tap(center);
   await page.locator('#field-hint.is-error').waitFor();
   assert.equal(await unit.locator('.unit-count').innerText(), '×18');
@@ -179,10 +186,17 @@ async function mobile(page) {
       await button.locator('.unit-health').waitFor();
       assert.ok(await button.locator('.unit-health').evaluate(hp => hp.value > 0 && hp.value <= hp.max));
     }
+    const power = kind === 'hero' ? 'hero_ability' : 'siege_release';
+    const source = await button.getAttribute('data-source');
+    const receipt = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/step') &&
+      r.request().postDataJSON().action?.kind === power);
     await button.tap();
+    const response = await receipt;
+    assert.ok(response.ok(), power);
+    const event = (await response.json()).events.at(-1);
+    assert.deepEqual([event.kind, String(event.source_id), event.status], [power, source, 'applied']);
     await page.locator(list + ' button[data-spent][data-kind=' + kind + ']').waitFor();
     assert.equal(await button.isDisabled(), true);
-    await page.locator('#live-events li:first-child [data-status=applied]').waitFor({state:'attached'});
   }
   await page.locator(list + ' button[data-kind=spell]').first().tap();
   await tap(center);
@@ -206,6 +220,12 @@ async function mobile(page) {
   await page.locator('#live-battle[data-phase=running]').waitFor({state:'attached'});
   await page.locator('#field-finish').tap();
   await page.locator('#live-replay').waitFor();
+  assert.equal((await (await page.request.get(base + '/health')).json()).liveBusy, false);
+  await page.locator('#replay-result #open-studio').tap();
+  await page.locator('#rs-lanes .rs-lane button').first().waitFor();
+  assert.ok(await page.locator('#rs-lanes .hero_ability').count());
+  assert.ok(await page.locator('#rs-lanes .siege_release').count());
+  await page.locator('#rs-back').tap();
   console.log('Swipe, long press, pinch, rejection, hold, hero, siege, spell, rotation and controls passed');
 }
 

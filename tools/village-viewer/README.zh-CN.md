@@ -2,7 +2,7 @@
 
 [English](README.md) · [Français](README.fr.md) · [项目简介](../../docs/README.zh-CN.md)
 
-在浏览器中查看阵型、设计村庄并测试进攻策略。完整版支持家乡、建筑大师基地和部落都城。应用界面提供英语和法语，本文保留了英文版的按钮和菜单名称，方便对照操作。
+在浏览器中查看阵型、设计村庄并测试进攻策略。完整版支持家乡、建筑大师基地和部落都城。界面支持简体中文、英语和法语，下面保留英文按钮名，方便对照。
 
 ## 浏览村庄
 
@@ -14,7 +14,7 @@ python3 tools/village-viewer/preview.py
 
 打开 [localhost:8788](http://127.0.0.1:8788/)。预览版与完整版使用同一个渲染器，内置 15 个阵型，用几何图形标记建筑等对象。可以切换 **Isometric**（等距视图）和 **Top-down**（俯视图），点击查看对象详情，拖动平移地图，用滚轮或缩放按钮调整比例。Windows 用户请将 `python3` 替换为 `py -3`。
 
-点击齿轮图标打开 **Settings**（设置）。默认界面语言为英语，主题为 **Dark**（深色）。可以切换到法语，也可以选择 **Light**（浅色）、**Clash**（游戏风格）或 **Minimal**（极简）主题。浏览器会记住你的偏好。编辑阵型和模拟战斗需要启动完整版。
+点击齿轮图标打开 **Settings**（设置）。默认界面语言为英语，主题为 **Dark**（深色）。可以切换到简体中文或法语，也可以选择 **Light**（浅色）、**Clash**（游戏风格）或 **Minimal**（极简）主题。浏览器会记住你的偏好。编辑阵型和模拟战斗需要启动完整版。
 
 ## 启动完整应用
 
@@ -145,7 +145,7 @@ python tools/village-viewer/serve.py --apk /path/to/Clash.apk --android-serial e
 
 ## API
 
-本地 API 接收 JSON。使用 `Accept-Language: en` 或 `fr` 选择提示信息和阵型库标签的语言。
+本地 API 接收 JSON。使用 `Accept-Language: zh-CN`、`en` 或 `fr` 选择提示信息和阵型库标签的语言。
 
 | 接口 | 用途 |
 | --- | --- |
@@ -182,6 +182,13 @@ python tools/village-viewer/serve.py --apk /path/to/Clash.apk --android-serial e
 python3 -m pip install jsonschema==4.25.1
 python3 -B -m unittest discover -s tools/village-viewer -p 'test_*.py'
 node --test --test-isolation=none 'tools/village-viewer/test-*.mjs'
+```
+
+在 8795 启动国际服 19.32.18 原生版，等当前战斗结束后，用 Chrome 和安装了 Playwright 的 Node.js 测试触屏下兵、时间轴、双局同步和录像导入导出。
+
+```sh
+node tools/village-viewer/check-deployment-bar.cjs
+node tools/village-viewer/check-replay-studio.cjs
 ```
 
 请使用 Node.js 24 或更高版本。首次检出仓库时，缺少所需本地数据的测试会自动跳过。基准回放的验证步骤见[原生引擎指南](../clash-replay/README.zh-CN.md)。本地提供的 Papicons 图标、Lucide 星形图标和字体的授权声明位于 [`web/`](web/) 目录中。

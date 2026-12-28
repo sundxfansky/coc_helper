@@ -27,6 +27,8 @@
   "save_here": ["Enregistrer ce village", "Save this village", "保存此村庄"],
   "show_tools": ["Affichage", "Display", "显示选项"],
   "resume_home": ["Reprendre {name}", "Resume {name}", "继续编辑{name}"],
+  "seconds_short": ["{value} s", "{value} s", "{value} 秒"],
+  "studio_points": ["{value} pts", "{value} pts", "{value} 个百分点"],
   "studio_name": ["Studio de replay", "Replay Studio", "回放工作室"],
   "studio_tools": ["Événements et analyse", "Battle events and analysis", "战斗事件与分析"],
   "studio_analyse_title": ["Analyser ce combat dans le Studio de replay", "Analyze this battle in Replay Studio", "在回放工作室分析这场战斗"],

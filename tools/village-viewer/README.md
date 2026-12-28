@@ -239,6 +239,13 @@ python3 -B -m unittest discover -s tools/village-viewer -p 'test_*.py'
 node --test --test-isolation=none 'tools/village-viewer/test-*.mjs'
 ```
 
+With the 19.32.18 native viewer running on port 8795, use Chrome and Node with Playwright to check touch deployment, timeline controls, two synchronized attacks and the recording round trip. Wait for any live battle to finish first.
+
+```sh
+node tools/village-viewer/check-deployment-bar.cjs
+node tools/village-viewer/check-replay-studio.cjs
+```
+
 Use Node.js 24 or later. Tests that require local data skip automatically on a fresh checkout. See the [native guide](../clash-replay/README.md)
 to verify the reference replay. The locally hosted Papicons, Lucide star
 and fonts carry their notices under [`web/`](web/).
