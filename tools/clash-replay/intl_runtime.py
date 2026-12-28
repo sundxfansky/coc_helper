@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 from clash_sim import build_worker
-from portable_runtime import BINARIES, PORTABLE, digest, verify_portable
+from portable_runtime import PORTABLE, digest, verify_portable
 from linux_runtime import DEFAULT_LINKER, docker_amd64_image, docker_amd64_options
 
 SOURCE = Path(__file__).resolve().parent
@@ -15,6 +15,8 @@ WORK = ROOT / ".tools/docker-probe"
 INPUT = ROOT / ".tools/intl-inputs/190032019"
 BRIDGE = ROOT / "macos/builds/nathannt"
 BUILD = 190032019
+# The container build removes the host-specific compiler comment with NDK r28c.
+CONTAINER_BRIDGE_SHA256 = "6b072b94301c199da8baa80a6d44563a86a7dc5bfdc6bb984f9a9b80cf91e057"
 NATIVE = BRIDGE / str(BUILD)
 NDK = Path.home() / "Library/Android/sdk/ndk/28.2.13676358"
 
@@ -116,7 +118,7 @@ def prepare_worker(ndk=NDK, *, allow_portable=False, in_container=False):
         if packaged.exists() or packaged.is_symlink():
             adapter = packaged / "libclash_sim.so"
             if (packaged.is_symlink() or adapter.is_symlink() or not adapter.is_file()
-                    or digest(adapter) != BINARIES[adapter.name]):
+                    or digest(adapter) != CONTAINER_BRIDGE_SHA256):
                 raise ValueError("Unexpected packaged adapter")
             libraries = f"{packaged}:{libraries}"
         command = ["env", "-i", f"LD_LIBRARY_PATH={libraries}", str(DEFAULT_LINKER)]

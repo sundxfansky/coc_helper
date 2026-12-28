@@ -69,11 +69,11 @@ jobs:
           import json, sys
           sys.path.insert(0, "tools/clash-replay")
           from clash_sim import ReplayPool
-          from intl_runtime import BINARIES, prepare_worker
+          from intl_runtime import CONTAINER_BRIDGE_SHA256, prepare_worker
           from verify_intl import REFERENCE
           from verify_reference import verify_archer_town_hall
           command, info = prepare_worker(in_container=True)
-          assert info["bridgeSha256"] == BINARIES["libclash_sim.so"]
+          assert info["bridgeSha256"] == CONTAINER_BRIDGE_SHA256
           with ReplayPool(1, worker_command=command) as pool:
               verify_archer_town_hall(pool, json.loads(REFERENCE.read_bytes()))
           print("TH19 passed with and without defending archers")

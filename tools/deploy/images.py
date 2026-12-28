@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -67,11 +68,21 @@ def build_app(repository, revision, ndk=None):
         target = ["--target", "viewer"]
         if ndk is not None:
             from clash_sim import build_worker
+            from intl_runtime import CONTAINER_BRIDGE_SHA256
             directory = Path(folder)
             build_worker(directory, ndk=ndk, client_build=190032019)
             bridge = bundle.regular(directory / "libclash_sim.so")
-            if bundle.digest(bridge) != bundle.BINARIES[bridge.name]:
-                raise ValueError("Unexpected adapter checksum. Use Android NDK 28.2.13676358.")
+            # Android clang records its own host build options in .comment. Exclude
+            # just that metadata before pinning the entire deployed ELF on both hosts.
+            host = {"darwin": "darwin", "win32": "windows"}.get(sys.platform, "linux")
+            objcopy = ndk / "toolchains/llvm/prebuilt" / (host + "-x86_64") / "bin/llvm-objcopy"
+            if sys.platform == "win32":
+                objcopy = objcopy.with_suffix(".exe")
+            print("Compiled adapter SHA-256:", bundle.digest(bridge), flush=True)
+            subprocess.run([objcopy, "--remove-section=.comment", bridge], check=True)
+            checksum = bundle.digest(bridge)
+            if checksum != CONTAINER_BRIDGE_SHA256:
+                raise ValueError(f"Unexpected adapter checksum {checksum}. Use Android NDK 28.2.13676358.")
             target = ["--target", "viewer-release", "--build-context", "compiled-bridge=" + folder]
         subprocess.run(["docker", "build", "--platform", "linux/amd64", *target,
                         "--build-arg", "REVISION=" + revision, *source_label(repository),

@@ -180,7 +180,9 @@ class Registry(unittest.TestCase):
         with patch("clash_sim.build_worker", side_effect=build), patch.object(images.subprocess, "run") as docker, \
                 self.assertRaisesRegex(ValueError, "adapter checksum"):
             images.build_app("ghcr.io/" + REPO, SHA, Path("ndk"))
-        docker.assert_not_called()
+        docker.assert_called_once()
+        self.assertIn("--remove-section=.comment", docker.call_args.args[0])
+        self.assertNotEqual(docker.call_args.args[0][0], "docker")
 
     def test_public_app_only_auto_and_explicit_full_release(self):
         public = {"namespace": "developer", "name": "cochelper", "is_private": False}
