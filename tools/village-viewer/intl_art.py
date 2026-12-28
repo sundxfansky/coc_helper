@@ -443,6 +443,8 @@ class Importer:
             ]
         if not rubble and not poses and x <= 0 <= right and y <= 0 <= bottom:
             meta["ground"] = [-x * scale, -y * scale]
+            # Preserve the coordinate scale across differently sized poses.
+            meta["sourceSpan"] = max(right - x, bottom - y)
         atlas.save(self.clips / (digest + ".png"), compress_level=1)
         self.index["sheets"][digest] = meta
         self.keys[source, key] = digest

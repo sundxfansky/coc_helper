@@ -33,6 +33,50 @@ test("mirrored off-center poses are occluded on the side where the sprite is dra
   assert.deepEqual(order,[1,2]);
 });
 
+test("SC pixels keep their scale across attacks with larger bounds and an atlas resize", async () => {
+  const idle = "a".repeat(20), attack = "b".repeat(20);
+  const actor = {...a, type: 4000059, info: {spans: {1: 160}, housing: 30}, level: 1};
+  const index = {
+    version: 1, buildings: {}, actors: {"4000059/1": {idle:[idle], attack:[attack]}},
+    settings: {"4000059/1": {scales: {idle: .8, attack: .8}}},
+    sheets: {
+      [idle]: {...sheet, ground:[20, 30], sourceSpan:40},
+      [attack]: {...sheet, w:112, h:60, bounds:[0,0,112,60], ground:[10, 15], sourceSpan:224},
+    },
+  };
+  const makeImage = () => ({
+    set src(url) {
+      const s = index.sheets[url.split("/").at(-1).split(".")[0]];
+      this.naturalWidth = s.w * 2;
+      this.naturalHeight = s.h * 2;
+      queueMicrotask(() => this.onload());
+    },
+  });
+  const clips = battleClips(() => {}, async () => index, makeImage);
+  clips.configure(true, 16);
+  await clips.prime(["4000059/1"]);
+  const rest = clips.actor(actor, 5), shot = clips.actor({...actor, aiming:true, target:1}, 5);
+  assert.equal(Math.round(rest.width), 24);
+  assert.equal(Math.round(shot.width * 10), 1344);
+  assert.equal(shot.bodyHeight, rest.bodyHeight);
+  assert.ok(Math.abs(shot.offset - rest.offset) < 1e-9);
+  for (const zoom of [.25, 1, 2.4]) {
+    assert.equal(combatSpan(actor, zoom), 120);
+    assert.equal(actorPose(actor, 5, zoom, false, () => ({x:0, y:0}), [], {}, false).size, 120);
+  }
+});
+
+test("later powers in a replay show only the item activated at that time", () => {
+  const events = motionEvents({powers:{[a.type]:[10, [[1,3], [2,2]]]},
+    repeats:{[a.type]:[[510, [[1,3]]], [1010, [[1,3]]]]}}, [], id => id);
+  const clips = battleClips(() => {});
+  clips.configure(true, 16);
+  for (const tick of [8,10,510,1010]) {
+    clips.observe(tick, site, [a], {...layers, events});
+    if (tick >= 10) assert.deepEqual(clips.power(a.id, tick).icons, tick === 10 ? [1,2] : [1]);
+  }
+});
+
 test("only zero-health observations give a death, including full HP one-shot casualties", () => {
   for (const reason of [1,2,undefined]) {
     const c=actionTimeline();

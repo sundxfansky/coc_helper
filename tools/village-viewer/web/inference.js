@@ -14,6 +14,7 @@ import {guest, guestKey} from "./guest.js";
 import {recentReplays} from "./guest-replays.js";
 import { getDefenseProfile } from "./defense-profile.js";
 import { liveActorMotion, liveBattle, liveProjectileMotion } from "./live-mode.js";
+import { REVIVE_SPELL, heroPower, plannedPower, portraitAction, showHeroState } from "./hero-cards.js";
 import { beamKey, replayPlayback } from "./replay-playback.js";
 
 const toggle = document.getElementById("toggle-inference");
@@ -737,12 +738,15 @@ function portraitFor(unit) {
   return portraitAtLevel(armyItems[source]?.images ?? troopSprites[source], unit.level);
 }
 
+function equippedItems(hero) {
+  // The preview already contains the equipment allowed at the selected Town Hall.
+  return troopPreview || hero.equipment?.length ? hero.equipment ?? [] : (armyItems[hero.id]?.defaultEquipment ?? [])
+    .map(id => ({ id, level: 1 }));
+}
+
 function loadoutIcons(hero) {
   if (!hero) return null;
-  // The preview already contains the equipment allowed at the selected Town Hall.
-  const equipment = troopPreview || hero.equipment?.length ? hero.equipment ?? [] : (armyItems[hero.id]?.defaultEquipment ?? [])
-    .map(id => ({ id, level: 1 }));
-  const entries = equipment.map(item => ({ ...item, kind: "equipment" }));
+  const entries = equippedItems(hero).map(item => ({ ...item, kind: "equipment" }));
   if (hero.pet) entries.push({ ...hero.pet, kind: "pet" });
   if (!entries.length) return null;
 
@@ -811,22 +815,26 @@ function updateUnitCards() {
     const unit = army[index];
     if (!unit) continue;
     const remaining = interactive ? liveState ? liveCount(unit) : unit.count : remainingTroops(unit);
+    const hero = interactive && unit.hero && liveState?.heroStates?.[unit.source_id];
+    const portrait = hero && heroCommand(unit.source_id);
+    if (unit.hero) showHeroState(card, hero, liveState?.tick, liveState?.tickMs, Boolean(portrait?.target_hero), t);
     const count = card.querySelector(".unit-count");
     const shown = remaining * (unit.passengers ?? 1);
     const text = strip || remaining === unit.count ? `×${shown.toLocaleString(locale)}` : `${shown}/${unit.passengers ?? unit.count}`;
-    if (count.textContent !== text) count.textContent = text;
+    if (!hero && count.textContent !== text) count.textContent = text;
     const special = interactive && liveSpecial(unit);
     const ready = strip && special && liveState.status === "running";
     const planned = !interactive && specialOrders[unit.kind] &&
       orders.some(order => order.kind === unit.kind && order.source_id === unit.source_id) &&
-      !orders.some(order => order.kind === specialOrders[unit.kind] && order.source_id === unit.source_id);
+      (unit.hero ? Boolean(plannedAbility(unit).remaining) :
+        !orders.some(order => order.kind === specialOrders[unit.kind] && order.source_id === unit.source_id));
     card.toggleAttribute("data-spent", remaining === 0 && !special && !planned);
     card.toggleAttribute("data-ready", Boolean(ready));
     card.disabled = Boolean(activeReplay) || (interactive ?
       !liveState || liveState.status === "finished" || unit.ready === false ||
-        (!remaining && !special) || activating.has(unit.source_id) : strip && !remaining && !planned);
+        (!remaining && !special && !portrait) || activating.has(unit.source_id) : strip && !remaining && !planned);
     card.setAttribute("aria-pressed", String(!card.disabled && !ready && selectedSource === unit.source_id));
-    if (strip && specialOrders[unit.kind]) {
+    if (strip && specialOrders[unit.kind] && !hero) {
       const label = ready ? t(unit.kind === "hero" ? "field_ready" : "field_release") : "";
       card.dataset.hint = [card.dataset.description, label].filter(Boolean).join("\n");
       card.setAttribute("aria-label", card.dataset.hint);
@@ -882,8 +890,16 @@ function liveCanDeploy() {
 }
 
 function liveSpecial(unit) {
+  if (unit?.kind === "hero" && liveState?.heroStates?.[unit.source_id]) {
+    return heroCommand(unit.source_id)?.kind === "hero_ability" ? "hero_ability" : null;
+  }
   const kind = specialOrders[unit?.kind];
   return kind && liveInventory.get(`${kind}:${unit.source_id}`) ? kind : null;
+}
+
+function heroCommand(source) {
+  if (liveState?.status !== "running" || liveControlPending || activating.has(source)) return null;
+  return portraitAction(liveState.heroStates?.[source], source, selectedSource, liveInventory.get(`spell:${REVIVE_SPELL}`));
 }
 
 function showLiveHint(text, error = false) {
@@ -902,7 +918,8 @@ function updateLiveSelection(force = false) {
   if (kind) live.special.textContent = t(kind === "hero_ability" ? "live_use_ability" : "live_release_siege");
   if (liveCanDeploy() && (force || !live.hint.classList.contains("is-error"))) {
     const place = unit?.kind === "troop" ? "live_hold_troop" : placementHint();
-    const hint = unit && liveCount(unit) ? place :
+    const revive = selectedSource === REVIVE_SPELL && Object.values(liveState.heroStates ?? {}).some(h => h.revivable);
+    const hint = unit && liveCount(unit) ? (revive ? "live_revive_hint" : place) :
       kind ? "live_use_special" : liveState.status === "preparing" ? "live_scout" : "live_choose_unit";
     showLiveHint(t(hint, { troop: unit && (unit.kind === "recall" ? t("recall_group") : troopName(unit.source_id)) }));
   }
@@ -1011,6 +1028,7 @@ function receiveLiveState(next, cause) {
   liveState = next;
   liveStarting = false;
   liveInventory = new Map((next.remaining ?? []).map(item => [`${item.kind}:${item.source_id}`, item.count]));
+  if (selectedSource === REVIVE_SPELL && !liveInventory.get(`spell:${REVIVE_SPELL}`)) selectedSource = null;
   live.battle.hidden = false;
   const finished = next.status === "finished";
   updateRecallCards(finished ? [] : next.recalledGroups ?? []);
@@ -1131,7 +1149,7 @@ function buildUnitCard(card, unit, loadout) {
     badge.textContent = unit.donated ? t("army_donated_count", {count: unit.donated}) : t("army_castle_badge");
     card.append(badge);
   }
-  if (nativeViewer && specialOrders[unit.kind] && card.tagName === "BUTTON") {
+  if (nativeViewer && specialOrders[unit.kind]) {
     card.dataset.description = card.dataset.hint;
     const health = document.createElement("progress");
     health.className = "unit-health";
@@ -1150,6 +1168,11 @@ function showOrderError(text = "") {
   if (text) field?.notice(text, true);
   orderError.hidden = !text;
   orderError.textContent = text;
+}
+
+function plannedAbility(unit, second) {
+  const power = heroPower(equippedItems(unit.hero), attachmentCatalogue);
+  return plannedPower(power, orders, unit.source_id, second);
 }
 
 function renderOrders() {
@@ -1174,7 +1197,8 @@ function renderOrders() {
   orderFields.hidden = !unit;
   const special = specialOrders[unit?.kind];
   const placed = special && orders.find(order => order.kind === unit.kind && order.source_id === selectedSource);
-  action.hidden = !placed || orders.some(order => order.kind === special && order.source_id === selectedSource);
+  action.hidden = !placed || (unit.hero ? !plannedAbility(unit).remaining :
+    orders.some(order => order.kind === special && order.source_id === selectedSource));
   action.dataset.kind = action.hidden ? "" : special;
   if (!action.hidden) action.textContent = t(special === "hero_ability" ? "plan_hero_ability" : "plan_siege_release");
   if (unit) {
@@ -1427,15 +1451,18 @@ function attackInput() {
     armyProgression: troopProgressionSettings() };
 }
 
-function replayReserveTimeline(inventory) {
+function replayReserveTimeline(inventory, tickMs) {
   if (!inventory?.roster.length) return () => {};
   const { roster, spends } = inventory;
   const remaining = roster.map(unit => unit.count);
   let total = remaining.reduce((sum, count) => sum + count, 0);
   let next = 0;
+  const heroes = [];
   const cards = roster.map(unit => {
     const card = document.createElement("li");
     const count = buildUnitCard(card, unit);
+    const frames = inventory.heroFrames?.[unit.source_id];
+    if (unit.kind === "hero" && frames?.length) heroes.push({card, frames, index: -1});
     count.textContent = `×${unit.count.toLocaleString(locale)}`;
     return { card, count };
   });
@@ -1447,7 +1474,6 @@ function replayReserveTimeline(inventory) {
   reserveCount.value = total.toLocaleString(locale);
   replayReserve.hidden = false;
   return tick => {
-    if (!(spends[next]?.[0] <= tick)) return;
     while (spends[next]?.[0] <= tick) {
       const [, index] = spends[next++];
       const { card, count } = cards[index];
@@ -1456,13 +1482,19 @@ function replayReserveTimeline(inventory) {
       count.textContent = nativeViewer && bottomTroops() ? `×${remaining[index]}` : `${remaining[index]}/${roster[index].count}`;
       card.toggleAttribute("data-spent", remaining[index] === 0);
     }
+    for (const hero of heroes) {
+      while (hero.frames[hero.index + 1]?.[0] <= tick) hero.index++;
+      if (hero.index < 0) continue;
+      hero.card.removeAttribute("data-spent");
+      showHeroState(hero.card, hero.frames[hero.index][1], tick, tickMs, false, t);
+    }
     reserveCount.value = total.toLocaleString(locale);
   };
 }
 
 async function playReplay(replay, responseMs, file, controller, controlled = false) {
   const { result: score, orderCount } = replay;
-  let updateReserve = replayReserveTimeline(replay.inventory);
+  let updateReserve = replayReserveTimeline(replay.inventory, replay.tickMs);
   const settings = controlled ? {instant:false, speed:1, fps:60} : displaySettings();
   const markerPortraits = new Map();
   setBuildingVisibility(true,true);
@@ -1584,7 +1616,7 @@ async function playReplay(replay, responseMs, file, controller, controlled = fal
         updateLaunch();
       }
       sample = 0;
-      updateReserve = replayReserveTimeline(replay.inventory);
+      updateReserve = replayReserveTimeline(replay.inventory, replay.tickMs);
       deployment.textContent = t("replay_orders_count", { count: orderCount });
       setReplayFrame(null, undefined, true);
       pause(paused);
@@ -1851,12 +1883,14 @@ live.finish.addEventListener("click", async () => {
 });
 async function activate(unit) {
   const kind = liveSpecial(unit);
-  if (!kind || liveControlPending || liveState?.status !== "running" || activating.has(unit.source_id)) return;
+  const action = unit?.hero && liveState?.heroStates?.[unit.source_id] ? heroCommand(unit.source_id) :
+    kind && {kind, source_id: unit.source_id};
+  if (!action || liveControlPending || liveState?.status !== "running" || activating.has(unit.source_id)) return;
   const session = liveState.id;
   activating.add(unit.source_id);
   updateUnitCards();
   try {
-    await battle.send({ action: { kind, source_id: unit.source_id } });
+    await battle.send({action});
   } finally {
     if (liveState?.id === session) {
       activating.delete(unit.source_id);
@@ -1984,7 +2018,7 @@ units.addEventListener("click", event => {
   if (compactPanels.matches && toggle.getAttribute("aria-expanded") === "true") toggle.click();
   if (mode.value === "live") {
     void battle.stopHold();
-    if (nativeViewer && bottomTroops() && liveSpecial(unit)) {
+    if ((unit.hero && liveState?.heroStates?.[unit.source_id]) || (nativeViewer && bottomTroops() && liveSpecial(unit))) {
       void activate(unit);
       return;
     }
@@ -2068,6 +2102,10 @@ action.addEventListener("click", () => {
   if (!order || action.hidden || activeReplay) return;
   if (!Number.isInteger(second) || !orderSecond.checkValidity() || second < order.second) {
     showOrderError(t(kind === "hero_ability" ? "invalid_hero_activation" : "invalid_siege_release"));
+    return;
+  }
+  if (kind === "hero_ability" && plannedAbility(currentTroops().find(unit => unit.source_id === selectedSource), second).cooling) {
+    showOrderError(t("hero_ability_cooldown"));
     return;
   }
   orders.push({ kind, source_id: selectedSource, second });

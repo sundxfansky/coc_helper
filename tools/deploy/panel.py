@@ -19,7 +19,7 @@ from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 
 import bundle
 from bundle import ROOT, NAME, PORTABLE, BUILT, BINARIES, require
-from portable_runtime import verify_binary
+from portable_runtime import verify_build
 
 PYTHON = ROOT / '.tools/mac-python/bin/python'
 NDK = Path.home() / 'Library/Android/sdk/ndk/28.2.13676358'
@@ -59,7 +59,8 @@ def viewer_ready():
     require(info.get('build') == 190032019 and info.get('engine') == 'libg' and info.get('live') is True,
             '8795: incompatible native server')
     require(b'<html data-native-build="190032019" data-layout-links lang="zh-CN"' in fetch('/?lang=zh-CN')
-            and b'<html data-replay-stage lang="zh-CN"' in fetch('/replay-stage?lang=zh-CN'), 'Outdated viewer')
+            and b'<html data-replay-stage lang="zh-CN"' in fetch('/replay-stage?lang=zh-CN')
+            and b'export function portraitAction(' in fetch('/hero-cards.js'), 'Outdated viewer')
     return info
 
 
@@ -176,8 +177,8 @@ class Deployment:
 
     def bridge(self):
         folder = ROOT / PORTABLE if (ROOT / PORTABLE).is_dir() else ROOT / BUILT
+        verify_build(folder)
         for name in BINARIES:
-            verify_binary(folder / name)
             self.log(f'{name} · SHA-256 ✓')
 
     def pack(self):

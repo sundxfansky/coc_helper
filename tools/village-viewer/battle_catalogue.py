@@ -1,6 +1,7 @@
 """Static display hints from the local extract. These are not combat observations."""
 
 import csv
+from functools import lru_cache
 from pathlib import Path
 
 from armies import BUILD, DATA_ROOT
@@ -55,6 +56,39 @@ def _groups(decoded, table):
                 group.append(row)
         if group:
             yield group
+
+
+@lru_cache(maxsize=2)
+def equipment_powers(decoded=DECODED):
+    """Manual equipment uses and time between inputs, keyed by native item id."""
+    abilities = {rows[0]["Name"]: rows for rows in _groups(decoded, "special_abilities")
+                 if rows[0].get("ActiveAfterPlayerInput") == "TRUE"}
+    if not abilities:
+        return {}
+    spells = {rows[0]["Name"]: int(rows[0]["GlobalID"]) for rows in _groups(decoded, "spells")
+              if rows[0].get("GlobalID")}
+    powers = {}
+    for i, rows in enumerate(_groups(decoded, "character_items")):
+        ability = abilities.get(rows[0].get("MainAbilities"))
+        power = powers[90_000_000 + i] = {"uses": 0}
+        if not ability:
+            continue
+        first = ability[0]
+        power["uses"] = int(first.get("MaxActivations") or 1)
+        if aura := spells.get(first.get("AuraSpell") or first.get("SelfSpell")):
+            power["aura"] = aura
+        if power["uses"] <= 1:
+            continue
+        # Gear levels and special-ability levels advance on different schedules.
+        intervals, fields = {}, {}
+        for row in ability:
+            fields.update({k: v for k, v in row.items() if v})
+            cooldown = int(fields.get("ActivationCooldown", 0))
+            if fields.get("TriggerCooldownOnDeactivation") == "TRUE":
+                cooldown += int(fields.get("DeactivateAfterTime", 0))
+            intervals[fields["Level"]] = cooldown
+        power["intervalMs"] = {int(row["Level"]): intervals[row["MainAbilityLevels"]] for row in rows}
+    return powers
 
 
 def _poses(decoded):

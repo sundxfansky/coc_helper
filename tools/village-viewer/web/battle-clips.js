@@ -1,5 +1,14 @@
 import { actionTimeline } from "./battle-actions.js";
 
+// SC world art uses a 32 × 24 half-tile. The village canvas projects 24 × 18.
+// Camera zoom is already in the canvas transform.
+export const SC_TO_BOARD = 24 / 32;
+
+function troopRatio(sheet, scale) {
+  if (!(scale > 0 && sheet?.sourceSpan > 0 && sheet.ground && !sheet.modelSpan)) return;
+  return SC_TO_BOARD * scale * sheet.sourceSpan / Math.max(sheet.w, sheet.h);
+}
+
 // Optional local SC sheets. No clock, timers or combat rules live here.
 export function clipFrame(sheet, elapsedMs) {
   const phase = Math.max(0, elapsedMs) * sheet.fps / 1000 % sheet.original;
@@ -112,7 +121,8 @@ export function actorClip(poses, actor, tick, tickMs, cue = {}, settings = {}, s
   const directional = chosen.length === 3;
   const index = directional ? actor.direction : 0;
   const still = !moving && !attack && !poses.idle;
-  return { key: chosen[index], flip: directional && actor.facing < 0, still,
+  const action = chosen === poses.walk ? "walk" : chosen === poses.idle ? "idle" : "attack";
+  return { key: chosen[index], flip: directional && actor.facing < 0, still, action,
     drift: moving && !poses.walk, elapsed: still ? 0 : attack ? elapsed - 48 : tick * tickMs + phase,
     period };
 }
@@ -524,16 +534,20 @@ export function battleClips(redraw, loadIndex = () => fetch("/api/battle-clips")
       const [x, y, w, h] = sheet.rest ?? sheet.bounds;
       const [originX, originY] = sheet.ground ?? [x + w / 2, y + h];
       const model = sheet.modelSpan > 0;
-      // Keep the 3D model origin, including on death. SC clips can have a
-      // tiny first frame followed by a large explosion; bound that enlargement.
-      const ratio = actor.size / Math.max(w, h, model ? 0 : Math.max(image.width, image.height) / 1.65);
+      // Preserve each pixel's board scale rather than fitting a wing, sword
+      // or explosion into the same box as the hero's body.
+      const scales = index.settings?.[lookup]?.scales;
+      const ratio = troopRatio(sheet, scales?.[choice.action]) ??
+        actor.size / Math.max(w, h, model ? 0 : Math.max(image.width, image.height) / 1.65);
       const neutral = poses.idle ?? poses.walk;
       const idle = index.sheets[neutral?.[neutral.length === 3 ? actor.direction : 0]];
       const rest = idle?.rest;
       // Health and beam anchors use the neutral silhouette. In particular
       // the Logger carries a log overhead and the Phoenix floats above zero.
       const vertical = rest && idle.modelSpan ? rest[1] + rest[3] - idle.bounds[1] : rest?.[3];
-      const bodyHeight = actor.size * (rest ? vertical / Math.max(rest[2], rest[3]) : 1);
+      const idleRatio = troopRatio(idle, poses.idle ? scales?.idle : scales?.walk);
+      const bodyHeight = idleRatio ? idle.ground[1] * idleRatio :
+        actor.size * (rest ? vertical / Math.max(rest[2], rest[3]) : 1);
       const single = sheet.frames === 1 && !frozen && !finished && !actor.dead;
       const hover = (choice.drift || single) && actor.flying && !frozen && !sheet.ground ?
         Math.sin(choice.elapsed / 240) * actor.size * .04 : 0;

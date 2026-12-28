@@ -1,5 +1,5 @@
 import { actorSize, isHero } from "./battle-art.js";
-import { clipDirection } from "./battle-clips.js";
+import { clipDirection, SC_TO_BOARD } from "./battle-clips.js";
 import { spellEffectAt, frozenSprite } from "./spell-effects.js";
 
 // Keep visual metadata attached to its own sample. Interpolation only changes x/y.
@@ -67,7 +67,9 @@ const petSpan = new Map([
   [73000000, 17], [73000001, 24], [73000002, 17], [73000003, 20],
   [73000004, 22], [73000005, 11], [73000008, 22], [73000011, 16], [73000016, 20],
 ]);
-export function combatSpan({ type, flying, info }, scale) {
+export function combatSpan({ type, level, flying, info }, scale) {
+  const span = info?.spans?.[level] ?? info?.spans?.[1];
+  if (span > 0) return span * SC_TO_BOARD;
   const zoom = Math.min(1.06, Math.max(.85, actorSize(28000000, scale) / scale / 48));
   if (isHero(type)) return (type === 28000002 ? 58 : 54) * zoom;
   if (info?.kind === "pet" || Math.floor(type / 1e6) === 73) return (petSpan.get(type) ?? 18) * zoom;
@@ -87,7 +89,7 @@ export function actorPose(actor, tick, scale, plan, project, zones, spells, anim
   const large = info?.kind === "siege" || info?.housing >= 20;
   const classic = actorSize(type, scale) / scale;
   const span = combatSpan(actor, scale);
-  const size = plan ? classic : animated ? span : Math.min(classic*(large && !hero ? 1.2 : 1), span);
+  const size = plan ? classic : animated || info?.spans ? span : Math.min(classic*(large && !hero ? 1.2 : 1), span);
   const effect = zones.length ? spellEffectAt(zones, x, y, x, y, undefined,
     { info, team, flying, spells }) : undefined;
   const frozen = effect === frozenSprite;

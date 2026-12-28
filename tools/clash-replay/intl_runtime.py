@@ -16,7 +16,7 @@ INPUT = ROOT / ".tools/intl-inputs/190032019"
 BRIDGE = ROOT / "macos/builds/nathannt"
 BUILD = 190032019
 # The container build removes the host-specific compiler comment with NDK r28c.
-CONTAINER_BRIDGE_SHA256 = "6b072b94301c199da8baa80a6d44563a86a7dc5bfdc6bb984f9a9b80cf91e057"
+CONTAINER_BRIDGE_SHA256 = "4ced4bfc50abf4343cd4d1dce56a071ebc88606e2ad70d0d79c51e5ae6989676"
 NATIVE = BRIDGE / str(BUILD)
 NDK = Path.home() / "Library/Android/sdk/ndk/28.2.13676358"
 

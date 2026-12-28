@@ -10,6 +10,7 @@ from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 from armies import BUILD, DATABASE, MAX_UNITS, is_camp_troop, read_army
+from battle_catalogue import equipment_powers
 from localization import MessageError
 from trial_stats import attack_stats
 from troop_progression import PROGRESSION_FIELDS
@@ -106,6 +107,8 @@ def build_catalogue(sprites):
             if group == "equipment":
                 row["owners"] = [owner.strip() for owner in fields["AllowedCharacters"].split(";") if owner.strip()]
                 row["rarity"] = fields["Rarity"].lower()
+                if power := equipment_powers().get(row["nativeId"]):
+                    row["power"] = power
             groups[group][key] = row
     return groups
 

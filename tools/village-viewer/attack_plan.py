@@ -1,6 +1,7 @@
 """Compile workshop orders and a saved army into native replay inputs."""
 
 from collections import Counter
+from dataclasses import dataclass
 
 from armies import MAX_UNITS
 from localization import MessageError
@@ -21,6 +22,7 @@ REDEPLOY_RECALL = 0x1E50
 CASTLE_PORTAL = 0x1EA0
 CASTLE_DATA = 16_000_000
 RECALL_SPELL = 26_000_053
+REVIVE_SPELL = 26_000_098
 RECALL_GROUP_LIMIT = 4096
 
 DEPLOYMENTS = {"troop": ("units", PLACE_ATTACKER), "hero": ("heroes", PLACE_HERO),
@@ -31,6 +33,29 @@ ACTIVATIONS = {"hero_ability": ("hero", "heroes", HERO_ABILITY),
 
 def tick_at_second(second):
     return (second * 1000 + TICK_MS - 1) // TICK_MS
+
+
+@dataclass(frozen=True)
+class HeroPower:
+    uses: int
+    interval: int = 0
+    aura: int | None = None
+
+
+def hero_power(hero, catalogue, town_hall=None):
+    equipment = hero["equipment"] or default_equipment(hero, catalogue, town_hall)
+    return equipment_power((catalogue["equipment"][item["id"]].get("power", {"uses": 1}), item["level"])
+                           for item in equipment)
+
+
+def equipment_power(items):
+    """One input fires both active items. Only items with uses left fire again."""
+    result = HeroPower(0)
+    for power, level in items:
+        if power["uses"] > result.uses or (power["uses"] == result.uses and power.get("aura")):
+            ms = power.get("intervalMs", {}).get(level, 0)
+            result = HeroPower(power["uses"], (ms + TICK_MS - 1) // TICK_MS, power.get("aura"))
+    return result
 
 
 def deployable(scene, x, y):
@@ -45,7 +70,7 @@ def avatar_entry(identity, count):
     return {"id": identity, "cnt": count}
 
 
-def native_order(kind, source, tick, entry, library, x=None, y=None):
+def native_order(kind, source, tick, entry, library, x=None, y=None, *, position=None):
     if kind == "recall":
         event = {"kind": kind, "sourceId": RECALL_SPELL, "level": 1, "tick": tick, "x": x + .5, "y": y + .5}
         return recall_order(tick, entry["index"], entry["donated"], x, y), event
@@ -59,9 +84,12 @@ def native_order(kind, source, tick, entry, library, x=None, y=None):
     event = {"kind": kind, "sourceId": source, "level": entry["level"], "tick": tick}
     if kind == "siege_release":
         payload = {"t": tick, "d": native_id}
-    if x is not None:
-        event.update(x=x + .5, y=y + .5)
-        payload.update(x=x * TILE_UNITS + TILE_UNITS // 2, y=y * TILE_UNITS + TILE_UNITS // 2)
+    if position is not None or x is not None:
+        # Portrait revives already have a native position. Rounding to a tile
+        # centre could pick a different hero in the same square.
+        px, py = position or (x * TILE_UNITS + TILE_UNITS // 2, y * TILE_UNITS + TILE_UNITS // 2)
+        event.update(x=px / TILE_UNITS, y=py / TILE_UNITS)
+        payload.update(x=px, y=py)
         if code == PLACE_ATTACKER:
             payload.update(a=False, s=0)
     return {"ct": code, "c": payload}, event
@@ -261,7 +289,7 @@ def compile_attack(document, scene, composition, orders, library, *, army_town_h
     checked.sort(key=lambda item: item[0])
 
     events, commands = [], []
-    deployed_heroes, activated = set(), set()
+    deployed_heroes, activations = set(), {}
     siege = None
     siege_opened = False
     recall_index = 0
@@ -275,9 +303,14 @@ def compile_attack(document, scene, composition, orders, library, *, army_town_h
             raise MessageError("live_recall_unavailable")
         x = y = None
         if kind == "hero_ability":
-            if source not in deployed_heroes or source in activated:
+            level = equipment_town_hall if equipment_town_hall is not None else army_town_hall
+            power = hero_power(entry, library.groups, level)
+            uses = activations.setdefault(source, [])
+            if source not in deployed_heroes or len(uses) >= power.uses:
                 raise MessageError("invalid_hero_activation")
-            activated.add(source)
+            if uses and tick < uses[-1] + power.interval:
+                raise MessageError("hero_ability_cooldown")
+            uses.append(tick)
             count = 1
         elif kind == "siege_release":
             if siege is None or siege["id"] != source or siege_opened:

@@ -8,6 +8,7 @@ viewer_ready() {
     page=$(/usr/bin/curl -fs --max-time 3 "$url/?lang=zh-CN") || return 1
     [[ $page == *'data-layout-links lang="zh-CN"'* && $page == *'id="level-summary"'* ]] || return 1
     if [[ $url == *:8795 ]]; then
+        /usr/bin/curl -fs --max-time 3 "$url/hero-cards.js" | grep -F 'export function portraitAction(' >/dev/null || return 1
         /usr/bin/curl -fs --max-time 3 "$url/replay-stage?lang=zh-CN" | grep -F '<html data-replay-stage lang="zh-CN"' >/dev/null
     fi
 }

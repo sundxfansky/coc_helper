@@ -14,8 +14,9 @@ from threading import Event, Lock, Thread
 from time import monotonic, sleep
 
 from armies import MAX_UNITS, read_army
-from attack_plan import (ACTIVATIONS, CASTLE_DATA, DEPLOYMENTS, TICK_MS, battle_army, castle_troops, native_order,
-                         populate_attacker, recall_source)
+from attack_plan import (ACTIVATIONS, CASTLE_DATA, DEPLOYMENTS, REVIVE_SPELL, TICK_MS, TILE_UNITS,
+                         battle_army, castle_troops, hero_power, native_order, populate_attacker, recall_source)
+from hero_state import DeployedHero
 from local_replay import ReplayUnavailable, full_snapshots
 from localization import MessageError
 from replay_view import checked_actors, checked_actor_visuals, checked_defense_frames, checked_exits
@@ -56,6 +57,7 @@ class LiveOrders:
         self.castle, self.squads, self.warden = castle, squads, warden
         self.library = library if isinstance(composition, dict) and composition.get("format_version") == 2 else None
         self.siege = None
+        self.heroes = {}
         if self.library:
             self.army = library.normalize(composition)
             if castle:
@@ -82,6 +84,8 @@ class LiveOrders:
 
     def populate(self, avatar, *, army_town_hall=None):
         if self.library:
+            if self.equipment_town_hall is None:
+                self.equipment_town_hall = army_town_hall
             populate_attacker(avatar, self.army, self.library, self.siege, army_town_hall=army_town_hall,
                               equipment_town_hall=self.equipment_town_hall, castle=self.castle, squads=self.squads,
                               warden=self.warden)
@@ -100,6 +104,19 @@ class LiveOrders:
         key = (unit_kind, source)
         if not self.remaining[kind, source]:
             raise MessageError("order_army_limit", id=source)
+        if "target_hero" in action:
+            target = action["target_hero"]
+            hero = self.heroes.get(target) if type(target) is str else None
+            if (kind != "spell" or source != REVIVE_SPELL or not hero or not hero.can_revive(tick)
+                    or "x" in action or "y" in action):
+                raise MessageError("live_revive_unavailable")
+            return native_order(kind, source, tick, self.inventory[key], self.library, position=hero.position)
+        if kind == "hero_ability":
+            hero = self.heroes[source]
+            if hero.exit_reason:
+                raise MessageError("invalid_hero_activation")
+            if tick < hero.ready_at:
+                raise MessageError("hero_ability_cooldown")
         x = y = None
         if kind in DEPLOYMENTS or kind == "castle":
             x, y = action.get("x"), action.get("y")
@@ -107,7 +124,7 @@ class LiveOrders:
                 raise MessageError("order_values")
         return native_order(kind, source, tick, self.inventory[key], self.library, x, y)
 
-    def consume(self, kind, source):
+    def consume(self, kind, source, tick=0, position=None, target_hero=None, *, actor=None):
         self.remaining[kind, source] -= 1
         # Deploy the garrison either directly or by siege, never twice.
         if kind == "castle" and self.siege:
@@ -115,9 +132,38 @@ class LiveOrders:
         elif kind == "siege" and ("castle", CASTLE_DATA) in self.inventory:
             self.remaining["castle", CASTLE_DATA] = 0
         if kind == "hero":
-            self.remaining["hero_ability", source] = 1
+            groups = self.library.groups
+            power = hero_power(self.inventory[kind, source], groups, self.equipment_town_hall)
+            self.heroes[source] = DeployedHero(groups["heroes"][source]["nativeId"], power, actor=actor, position=position)
+            self.remaining["hero_ability", source] = power.uses
+        elif kind == "hero_ability":
+            self.heroes[source].activate(tick)
+        elif kind == "spell" and source == REVIVE_SPELL and position is not None:
+            # A normal map cast also targets the closest fallen hero within
+            # eight tiles. Lock that card until the delayed projectile arrives.
+            def distance(hero):
+                return sum((a - b) ** 2 for a, b in zip(position, hero.position))
+            targets = (hero for hero in self.heroes.values() if hero.can_revive(tick))
+            nearest = self.heroes.get(target_hero) or min(targets, key=distance, default=None)
+            if nearest and distance(nearest) <= (8 * TILE_UNITS) ** 2:
+                nearest.reviving_until = tick + 2000 // TICK_MS
         elif kind == "siege":
             self.remaining["siege_release", source] = 1
+
+    def observe_heroes(self, actors, visuals, exits, spells, fallen=(), signals=None, *, tick=None):
+        teams = {row[0]: row[1] for row in visuals}
+        reasons = {serial: reason for _, serial, reason in exits}
+        positions = {serial: (x, y) for serial, x, y in fallen}
+        for source, hero in self.heroes.items():
+            hero.observe(actors, teams, reasons, positions, tick=tick)
+            automatic = hero.observe_power(spells)
+            if automatic is not None and signals:
+                signals.activate(hero.native_id, automatic)
+            self.remaining["hero_ability", source] = hero.uses
+
+    def hero_states(self, tick):
+        return {source: {**hero.snapshot(tick), "reviving": tick < hero.reviving_until}
+                for source, hero in self.heroes.items()}
 
     def available(self):
         return [{"kind": kind, "source_id": source, "count": count}
@@ -147,7 +193,9 @@ class LiveBattle:
         self.town_hall = next((identity for identity, data_id, _ in placed.values() if data_id == 1_000_001), None)
         self.town_hall_destroyed = False
         self.actors = []
-        self.actor_visuals = actor_visuals and getattr(pool, "actor_visuals_available", False)
+        can_view = getattr(pool, "actor_visuals_available", False)
+        self.actor_visuals = actor_visuals and can_view
+        self.track_heroes = can_view and any(kind == "hero" for kind, _ in orders.inventory)
         self.exits = None
         self.signals = BattleSignals(document) if self.actor_visuals or defenses else None
         self.visual_rows = []
@@ -197,14 +245,19 @@ class LiveBattle:
             self.frame = {"tick": self.tick, "health": health, "destroyed": destroyed}
         if "actorFrame" in native:
             (_, self.actors), = checked_actors([native["actorFrame"]], [self.tick], True)
-            if self.actor_visuals:
+            exits = ()
+            if self.actor_visuals or self.track_heroes:
                 (_, self.visual_rows), = checked_actor_visuals([native.get("actorVisualFrame")], [native["actorFrame"]])
                 if "actorExits" in native:
+                    exits = checked_exits(native["actorExits"], self.tick)
                     if self.exits is None:
                         self.exits = deque(maxlen=256)
-                    self.exits.extend(checked_exits(native["actorExits"], self.tick))
+                    self.exits.extend(exits)
                     while self.exits and self.tick - self.exits[0][0] > 64:
                         self.exits.popleft()
+            if self.orders.heroes:
+                self.orders.observe_heroes(self.actors, self.visual_rows, exits, native.get("spellFrames", ()),
+                                           native.get("fallenHeroes", ()), self.signals, tick=self.tick)
         if self.projectiles:
             self.projectile_frames.extend(native.get("projectileFrames", ()))
             self.beam_frames.extend(native.get("beamFrames", ()))
@@ -218,11 +271,11 @@ class LiveBattle:
             }
 
     def step_native(self, target, commands=(), **observations):
-        if self.actor_visuals and observations.get("actors", True):
+        if (self.actor_visuals or self.track_heroes) and observations.get("actors", True):
             observations["actor_visuals"] = True
         if self.projectiles:
             observations["projectiles"] = True
-        if self.spells:
+        if self.spells or (self.can_observe_spells and any(h.power.aura for h in self.orders.heroes.values())):
             observations["spells"] = True
         if self.defenses:
             observations["defenses"] = True
@@ -321,6 +374,26 @@ class LiveBattle:
             sleep(delay)
         native = self.step_native(self.tick + 1, [command])
         applied, = native.get("commandApplied", [None])
+        deployed_actor = None
+        if event["kind"] == "hero" and self.track_heroes:
+            # The Warden and Royal Champion can move in the deployment tick.
+            # Older bridge receipts check for an exact match at the original
+            # coordinates. A new friendly serial also confirms the placement.
+            old = {row[0] for row in self.actors}
+            friendly = {row[0] for row in native["actorVisualFrame"][1] if row[1] == 0}
+            added = [row[0] for row in native["actorFrame"][1]
+                     if row[1] == command["c"]["d"] and row[0] not in old and row[0] in friendly]
+            if len(added) == 1:
+                deployed_actor, = added
+                applied = True
+        if event["kind"] == "hero_ability" and applied is None:
+            hero = self.orders.heroes[event["sourceId"]]
+            # Some equipment has a wind-up. Only a multi-use, instant aura
+            # (Blizzard Axe) should be rejected for no effect in this tick.
+            if hero.new_aura(native.get("spellFrames", ())):
+                applied = True
+            elif hero.power.uses > 1 and hero.power.aura and "spellFrames" in native:
+                applied = False
         if event["kind"] == "castle" and applied is None:
             # The portal appears before the first passenger. Allow that first
             # spawn to arrive on the battle clock before resetting a first drop.
@@ -353,7 +426,10 @@ class LiveBattle:
             self.status = "running"
         self.document["cmd"].append(command)
         if not recall and applied is not False:
-            self.orders.consume(event["kind"], event["sourceId"])
+            payload = command["c"]
+            position = (payload["x"], payload["y"]) if "x" in payload else None
+            self.orders.consume(event["kind"], event["sourceId"], self.tick, position, action.get("target_hero"),
+                                actor=deployed_actor)
         self.events.append(receipt)
         if self.signals:
             self.signals.add(receipt, command)
@@ -436,6 +512,8 @@ class LiveBattle:
                 "status": self.status, "result": self.score, "frame": self.frame, "actors": self.actors,
                 "remaining": self.orders.available(), "events": recent_events, "milestones": self.milestones.copy(),
                 "recordingAvailable": self.status == "finished", "holding": self.held is not None}
+        if self.orders.heroes:
+            result["heroStates"] = self.orders.hero_states(self.tick)
         if self.actor_visuals:
             result["actorVisuals"] = self.visual_rows
             if self.exits is not None:

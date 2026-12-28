@@ -31,7 +31,9 @@ from armies import DATABASE, import_army_link, read_army, troop_entity
 import village_editor
 from battle_modifiers import battle_modifiers
 from battle_catalogue import build_battle_catalogue, shot_sources
-from battle_signals import replay_signals
+from battle_geometry import troop_pack
+from battle_signals import BattleSignals, replay_signals
+from hero_state import card_capture, keep_display_layers, replay_hero_frames
 from composition_library import CompositionLibrary
 from defense_profile import ANGLES, HERO_DATA, HERO_FLAG, LEGACY_HOME_HERO_ALTARS, REPLAY_ROLES, defense_for_replay, fill_defenses, guardians, layout_choice, placement_settings
 from game_version import VIEWER_RELEASE as GAME_PROVENANCE
@@ -63,9 +65,12 @@ BATTLE_CLIPS = DERIVED / "village-viewer/battle-clips"
 def clip_index(versions, *, include_sources=True):
     """Index only optional local art. Each pack can be rebuilt independently."""
     data = {"version": 1, "actors": {}, "buildings": {}, "settings": {}, "sheets": {}}
-    for path, _ in versions:
+    for path, version in versions:
         try:
-            pack = json.loads(path.read_bytes())
+            if path.name == "index.json" and path.parent.parent.name == "apk-190032019":
+                pack, _ = troop_pack(path, version)
+            else:
+                pack = json.loads(path.read_bytes())
         except (OSError, ValueError):
             continue
         if not isinstance(pack, dict) or pack.get("version") != 1:
@@ -599,6 +604,16 @@ def compositions(sprites):
             if key in {"archer", "barbarian", "dragon", "healer", "hog-rider", "miner", "root-rider", "wizard", "yeti"}:
                 bearings[source_id] = 1
     catalogue = battle_art()
+    index = BATTLE_CLIPS / "index.json"
+    if BATTLE_CLIPS.parent.name == "apk-190032019" and index.is_file():
+        try:
+            _, spans = troop_pack(index, index.stat().st_mtime_ns)
+        except (OSError, ValueError):
+            spans = {}
+        catalogue = {**catalogue, "actors": {
+            key: {**info, "spans": spans[key]} if key in spans else info
+            for key, info in catalogue["actors"].items()
+        }}
     if sprites.projectiles:
         catalogue = {**catalogue, "projectiles": {
             key: {**info, **sprites.projectiles.get(key, {})}
@@ -751,6 +766,7 @@ class Viewer(BaseHTTPRequestHandler):
             "/layout-links.js": ("layout-links.js", "text/javascript; charset=utf-8"),
             "/battle-art.js": ("battle-art.js", "text/javascript; charset=utf-8"),
             "/battle-fx.js": ("battle-fx.js", "text/javascript; charset=utf-8"),
+            "/hero-cards.js": ("hero-cards.js", "text/javascript; charset=utf-8"),
             "/battle-actors.js": ("battle-actors.js", "text/javascript; charset=utf-8"),
             "/battle-clips.js": ("battle-clips.js", "text/javascript; charset=utf-8"),
             "/battle-actions.js": ("battle-actions.js", "text/javascript; charset=utf-8"),
@@ -924,8 +940,13 @@ class Viewer(BaseHTTPRequestHandler):
 
     def replay_output(self, document, deployments, ticks, placed, view):
         end_tick = document["end_tick"]
-        actor_visuals = (view.synchronized and "actors" in view.layers and view.capture == "timeline"
-                         and getattr(self.server.replay, "actor_visuals_available", False))
+        requested = view
+        can_track = view.capture == "timeline" and getattr(self.server.replay, "actor_visuals_available", False)
+        actor_visuals = can_track and view.synchronized and "actors" in view.layers
+        cards = None
+        if can_track and hasattr(self.server, "native_info") and any(o.get("kind") == "hero" for o in deployments):
+            cards = BattleSignals(document)
+            view = card_capture(view, cards, self.server.replay)
         capacity = getattr(self.server.replay, "visual_samples", 512) if actor_visuals else 512
         ticks = view.ticks(ticks, end_tick, capacity)
         actor_ticks = view.actor_ticks(end_tick, capacity)
@@ -939,7 +960,7 @@ class Viewer(BaseHTTPRequestHandler):
             if view.defenses and not getattr(self.server.replay, "defense_frames_available", False):
                 raise ReplayUnavailable("defense_frames_unavailable")
             options = {"projectiles": True} if view.projectiles else {}
-            if actor_visuals:
+            if actor_visuals or cards:
                 options["actor_visuals"] = True
             if view.spells:
                 options["spells"] = True
@@ -950,9 +971,12 @@ class Viewer(BaseHTTPRequestHandler):
         else:
             native = self.server.replay.run(document, ticks, view=view.fields)
         response = view.result(native, deployments, ticks, placed, end_tick, actor_ticks)
-        if actor_visuals or view.defenses:
-            response["motionEvents"] = replay_signals(document, deployments)
         response["inventory"] = recording_inventory(document, deployments, self.server.army_library.groups)
+        if cards:
+            response["inventory"]["heroFrames"] = replay_hero_frames(cards, deployments, response)
+            keep_display_layers(requested, response)
+        if actor_visuals or view.defenses:
+            response["motionEvents"] = replay_signals(document, deployments, cards)
         return response
 
     def start_live(self, req):

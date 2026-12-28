@@ -105,6 +105,22 @@ class DeploymentTests(unittest.TestCase):
             self.assertNotEqual(job.path, failure)
             self.assertTrue(failure.is_file())
 
+    def test_portable_worker_and_library_must_match(self):
+        folder = self.root / bundle.PORTABLE
+        folder.mkdir(parents=True)
+        for name in bundle.BINARIES:
+            (folder / name).write_bytes(b'test')
+        hashes = dict(bundle.BINARIES)
+        with patch.object(portable_runtime, 'digest', side_effect=lambda path: hashes[path.name]):
+            bundle.verify_portable(folder)
+            for filename in ('libclash_sim.so', 'replay-worker'):
+                hashes[filename] = portable_runtime.LEGACY_BINARIES[filename]
+                with self.assertRaises(ValueError):
+                    bundle.verify_portable(folder)
+                hashes.update(bundle.BINARIES)
+            hashes.update(portable_runtime.LEGACY_BINARIES)
+            bundle.verify_portable(folder)
+
     def test_verified_bridges_only(self):
         folder = self.root / bundle.PORTABLE
         folder.mkdir(parents=True)
@@ -113,6 +129,7 @@ class DeploymentTests(unittest.TestCase):
         expected = dict(bundle.BINARIES)
         with patch.object(portable_runtime, 'digest', side_effect=lambda path: expected[path.name]):
             bundle.verify_portable(folder)
+            expected.update(portable_runtime.LEGACY_BINARIES)
             expected['libclash_sim.so'] = portable_runtime.LEGACY_BRIDGE
             bundle.verify_portable(folder)
             expected['replay-worker'] = portable_runtime.LEGACY_BRIDGE
@@ -123,15 +140,17 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'libclash_sim.so'):
                 bundle.verify_portable(folder)
 
-    def test_native_viewer_requires_links_and_replay_stage(self):
+    def test_native_viewer_requires_links_replay_stage_and_hero_controls(self):
         health = b'{"build":190032019,"engine":"libg","live":true}'
         home = b'<html data-native-build="190032019" data-layout-links lang="zh-CN">'
         stage = b'<html data-replay-stage lang="zh-CN">'
-        for page, replay, valid in ((home, stage, True), (home, home, False),
-                                    (home.replace(b'data-layout-links ', b''), stage, False)):
+        controls = b'export function portraitAction('
+        for page, replay, module, valid in ((home, stage, controls, True), (home, home, controls, False),
+                                            (home.replace(b'data-layout-links ', b''), stage, controls, False),
+                                            (home, stage, b'', False)):
             with self.subTest(page=page, replay=replay), \
                     patch.object(panel.subprocess, 'check_output', side_effect=['123', 'n' + str(panel.ROOT)]), \
-                    patch.object(panel, 'fetch', side_effect=[health, page, replay]):
+                    patch.object(panel, 'fetch', side_effect=[health, page, replay, module]):
                 if valid:
                     self.assertTrue(panel.viewer_ready()['live'])
                 else:

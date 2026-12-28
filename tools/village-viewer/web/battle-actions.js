@@ -7,8 +7,9 @@ const TOWER_SPELL = new Map([[26000044, "poison"], [26000046, "rage"],
 
 export function motionEvents(data, exits, icon) {
   const powers = {};
-  for (const [type, [tick, gear]] of Object.entries(data?.powers ?? {})) {
-    powers[type] = { tick, icons: gear.map(([id, level]) => icon(id, level)).filter(Boolean) };
+  for (const [type, first] of Object.entries(data?.powers ?? {})) {
+    powers[type] = [first, ...(data.repeats?.[type] ?? [])].map(([tick, gear]) =>
+      ({ tick, icons: gear.map(([id, level]) => icon(id, level)).filter(Boolean) }));
   }
   // Keep the distinction between an older worker and an observed empty list.
   const byId = exits && new Map();
@@ -251,8 +252,8 @@ export function actionTimeline() {
       if (!events?.powers || !previous) return;
       for (const a of previous.values()) {
         if (a.team !== 0) continue;
-        const power = events.powers[a.type];
-        if (power?.tick <= lastTick) {
+        const power = events.powers[a.type]?.findLast(event => event.tick <= lastTick);
+        if (power) {
           const cue = actors.get(a.id);
           cue.ability = power.tick;
           cue.icons = power.icons;

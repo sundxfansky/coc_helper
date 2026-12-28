@@ -62,14 +62,15 @@ export function muzzle(ctx, box, name, shot, paint) {
 }
 
 export function spellParticles(ctx, type, color, radius, tick, pixel) {
-  const ice = color === "#b1edff" || type === 26000005;
+  const blizzard = type === 26000148;
+  const ice = blizzard || color === "#b1edff" || type === 26000005;
   const heal = type === 26000001;
   const count = Math.min(20, Math.ceil(radius / 6));
   ctx.save();
   for (let i = 0; i < count; i++) {
     const seed = type + 17 * i;
     const age = (tick / (ice ? 65 : 46) + noise(seed)) % 1;
-    const a = tau * (i / count + (ice ? 0 : age * .056));
+    const a = tau * (i / count + (blizzard ? tick / 154 : ice ? 0 : age * .056));
     const r = radius * (.26 + .66 * noise(seed + 1));
     const x = r * Math.cos(a), y = r * Math.sin(a) - age * 10;
     const size = Math.min(4, 2 * pixel) * (.8 + noise(seed + 3));

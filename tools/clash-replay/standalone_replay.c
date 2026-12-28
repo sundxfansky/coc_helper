@@ -756,6 +756,29 @@ static int32_t avatar_item(ClashSession *session, size_t offset, const void *def
     return missing;
 }
 
+#if COC_CLIENT_BUILD == 190032019
+int32_t clash_fallen_heroes(ClashSession *session, ClashFallenHero *heroes, int32_t capacity) {
+    if (!session || session != active_session || !session->context.world || !heroes) return 0;
+    void *home = active_objects(session->context.world);
+    void *vector = home ? read_pointer(home, 8) : NULL;
+    int32_t count = visible_vector(vector);
+    void **items = count ? read_pointer(vector, 0) : NULL;
+    int32_t used = 0;
+    for (int32_t i = 0; i < count && used < capacity; ++i) {
+        void *actor = items[i];
+        void *data = actor ? read_pointer(actor, 0x18) : NULL;
+        if (!data || read_integer(data, 0x18) / 1000000 != 28 || actor_awaits_redeployment(actor)) continue;
+        void *health = read_pointer(actor, 0x48);
+        if (!health || read_integer(health, 0x14) != 0 || read_integer(health, 0x20) != 0 ||
+            read_integer(health, 0x1c) <= 0) continue;
+        heroes[used++] = (ClashFallenHero){
+            .id = read_integer(actor, 0x30), .x = read_integer(actor, 0x20), .y = read_integer(actor, 0x24),
+        };
+    }
+    return used;
+}
+#endif
+
 static int32_t deployment_quantity(ClashSession *session, const LiveCommand *command) {
     void *definition = runtime.resolve_data_row(command->data);
     if (command->type == CAST_SPELL) {
@@ -826,7 +849,8 @@ static int advance_with_receipt(ClashSession *session, int32_t tick, const LiveC
     } else if (command->type == REDEPLOY_RECALL) {
         before = recalled_count(session, command);
     } else if (hero_power) {
-        // The native attacker records the hero's first power use in this vector.
+        // This entry can already exist after the first hit on a hero.
+        // A missing change cannot rule out a successful equipment activation.
         before = avatar_item(session, 0x8, definition, -1);
     }
     ClashActorFrame before_actors = {.count = -1};

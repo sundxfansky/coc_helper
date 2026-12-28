@@ -36,5 +36,6 @@ export function plannedRemaining(unit, orders) {
   if (unit.kind === "siege" || unit.kind === "castle") {
     return orders.some(order => order.kind === "siege" || order.kind === "castle") ? 0 : 1;
   }
-  return unit.count - orders.reduce((used, order) => used + (order.source_id === unit.source_id ? order.count ?? 0 : 0), 0);
+  return unit.count - orders.reduce((used, order) => used +
+    ((!order.kind || order.kind === unit.kind) && order.source_id === unit.source_id ? order.count ?? 0 : 0), 0);
 }

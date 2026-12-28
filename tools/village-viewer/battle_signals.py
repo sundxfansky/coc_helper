@@ -1,7 +1,7 @@
 """Translate recorded orders into presentation hints. Never change a replay."""
 from functools import lru_cache
 
-from battle_catalogue import DECODED, _groups
+from battle_catalogue import DECODED, _groups, equipment_powers
 
 
 @lru_cache(maxsize=1)
@@ -30,10 +30,7 @@ def signal_catalogue(decoded=DECODED):
                     thresholds[level] = int(row["WakeUpSpace"]) * 100
                 elif level - 1 in thresholds:
                     thresholds[level] = thresholds[level - 1]
-    manual = {g[0]["Name"] for g in _groups(decoded, "special_abilities")
-              if g[0].get("ActiveAfterPlayerInput") == "TRUE"}
-    gear = {90_000_000 + i for i, group in enumerate(_groups(decoded, "character_items"))
-            if any(row.get("MainAbilities") in manual for row in group)}
+    gear = {identity for identity, power in equipment_powers(decoded).items() if power["uses"]}
     return heroes, costs, thresholds, gear
 
 
@@ -45,6 +42,7 @@ class BattleSignals:
         self.spent = 0
         self.wake = {}
         self.powers = {}
+        self.repeats = {}
         self.gear = {}
         attacker = document.get("attacker") or {}
         levels = {item["id"]: item["cnt"] + 1 for item in attacker.get("character_item_upgrades", ())
@@ -53,6 +51,18 @@ class BattleSignals:
             if (isinstance(item, dict) and type(item.get("s")) is int and type(item.get("f")) is int
                     and item["f"] in manual):
                 self.gear.setdefault(item["s"], []).append([item["f"], levels.get(item["f"], 1)])
+
+    def activate(self, identity, tick):
+        gear = self.gear.get(identity, [])[:2]
+        if identity not in self.powers:
+            self.powers[identity] = [tick, gear]
+            return
+        # Subsequent uses of Blizzard Axe don't re-fire the King's other item.
+        prior = self.repeats.get(identity, [])
+        active = [[item, level] for item, level in gear
+                  if equipment_powers().get(item, {}).get("uses", 1) > 1 + len(prior)]
+        if active:
+            self.repeats.setdefault(identity, []).append([tick, active])
 
     def add(self, event, command):
         if event.get("status", "applied") != "applied":
@@ -64,7 +74,7 @@ class BattleSignals:
         source = event.get("sourceId")
         identity = self.heroes.get(source, source)
         if kind == "hero_ability" and identity in self.heroes.values():
-            self.powers.setdefault(identity, [tick, self.gear.get(identity, [])[:2]])
+            self.activate(identity, tick)
         elif kind in ("spell", "siege", "troop", "hero") and not command.get("c", {}).get("a"):
             # Estimate only. Saved commands do not include live application receipts.
             self.spent += self.costs.get(identity, 0)
@@ -73,11 +83,16 @@ class BattleSignals:
                     self.wake.setdefault(level, tick)
 
     def snapshot(self):
-        return {"powers": self.powers.copy(), "wake": self.wake.copy()}
+        result = {"powers": self.powers.copy(), "wake": self.wake.copy()}
+        if self.repeats:
+            result["repeats"] = {identity: list(rows) for identity, rows in self.repeats.items()}
+        return result
 
 
-def replay_signals(document, orders):
-    signals = BattleSignals(document)
+def replay_signals(document, orders, hero_signals=None):
+    signals = hero_signals or BattleSignals(document)
     for event, command in zip(orders, document.get("cmd", ())):
-        signals.add(event, command)
+        # Card observations already include manual and automatic activations.
+        if hero_signals is None or event.get("kind") != "hero_ability":
+            signals.add(event, command)
     return signals.snapshot()
