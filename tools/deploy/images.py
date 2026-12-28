@@ -20,12 +20,20 @@ APP = "app-19.32.18"
 RUNTIME = "runtime-19.32.18-" + PUBLISHED_ARCHIVE[:12]
 ROOT = bundle.ROOT
 HUB = "https://hub.docker.com/v2/"
+GHCR = "ghcr.io/"
 
 
 def repo_name(name):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,62}/[a-z0-9][a-z0-9_.-]{0,126}", name):
-        raise ValueError("Use a Docker Hub namespace/repository without a URL or tag")
+    if not re.fullmatch(r"(?:ghcr\.io/)?[a-z0-9][a-z0-9_-]{0,62}/[a-z0-9][a-z0-9_.-]{0,126}", name):
+        raise ValueError("Use namespace/repository or ghcr.io/owner/repository without a URL or tag")
     return name
+
+
+def source_label(repository):
+    if not repository.startswith(GHCR):
+        return []
+    project = repository.removeprefix(GHCR)
+    return ["--label", "org.opencontainers.image.source=https://github.com/" + project]
 
 
 def runtime_context(archive, target):
@@ -49,15 +57,25 @@ def build_runtime(repository, archive):
     with tempfile.TemporaryDirectory(prefix="cochelper-resources-") as folder:
         runtime_context(archive, Path(folder))
         subprocess.run(["docker", "build", "--platform", "linux/amd64", "--network=none",
-                        "-t", f"{repository}:{RUNTIME}", folder], check=True)
+                        *source_label(repository), "-t", f"{repository}:{RUNTIME}", folder], check=True)
 
 
-def build_app(repository, revision):
+def build_app(repository, revision, ndk=None):
     if not re.fullmatch(r"[0-9a-f]{40}|local", revision):
         raise ValueError("Expected a full commit ID or local")
-    subprocess.run(["docker", "build", "--platform", "linux/amd64", "--target", "viewer",
-                    "--build-arg", "REVISION=" + revision, "-t", f"{repository}:{APP}", "."],
-                   cwd=ROOT, check=True)
+    with tempfile.TemporaryDirectory(prefix="cochelper-bridge-") as folder:
+        target = ["--target", "viewer"]
+        if ndk is not None:
+            from clash_sim import build_worker
+            directory = Path(folder)
+            build_worker(directory, ndk=ndk, client_build=190032019)
+            bridge = bundle.regular(directory / "libclash_sim.so")
+            if bundle.digest(bridge) != bundle.BINARIES[bridge.name]:
+                raise ValueError("Unexpected adapter checksum. Use Android NDK 28.2.13676358.")
+            target = ["--target", "viewer-release", "--build-context", "compiled-bridge=" + folder]
+        subprocess.run(["docker", "build", "--platform", "linux/amd64", *target,
+                        "--build-arg", "REVISION=" + revision, *source_label(repository),
+                        "-t", f"{repository}:{APP}", "."], cwd=ROOT, check=True)
 
 
 def export_runtime(repository, destination):
@@ -104,6 +122,8 @@ def hub_request(path, **kwargs):
 
 
 def repository_visibility(repository, username, secret, *, create_public=False):
+    if repository.startswith(GHCR):
+        raise ValueError("Docker Hub visibility checks do not apply to GHCR")
     namespace, name = repo_name(repository).split("/")
     headers = {}
     if secret:
@@ -164,14 +184,26 @@ def check_content(image_id, role):
 
 
 def publish(repository, role, username, source=None, *, via_crane=False, visibility="auto",
-            create_public=False, use_docker_login=False):
+            create_public=False, use_docker_login=False, confirm_redistribution=False):
+    ghcr = repo_name(repository).startswith(GHCR)
+    if source:
+        repo_name(source)
+    if ghcr and (create_public or visibility != "auto"):
+        raise ValueError("Manage GHCR package visibility on GitHub. --visibility and --create-public are Docker Hub only.")
+    if ghcr and role != "app" and not confirm_redistribution:
+        raise ValueError("The runtime contains third-party files. GHCR requires --confirm-redistribution.")
+    if confirm_redistribution and (not ghcr or role == "app"):
+        raise ValueError("--confirm-redistribution applies only to GHCR runtime publishing")
     if create_public and visibility != "public":
         raise ValueError("--create-public requires --visibility public")
-    if use_docker_login and (visibility != "public" or create_public):
+    if not ghcr and use_docker_login and (visibility != "public" or create_public):
         raise ValueError("--use-docker-login requires an existing repository and --visibility public")
     if via_crane and not shutil.which("crane"):
         raise ValueError("--via-crane requires crane on the host PATH")
-    token = os.environ.pop("DOCKERHUB_TOKEN", None)
+    # Never pass registry secrets to the inspected image or reuse a token on another host.
+    hub_token = os.environ.pop("DOCKERHUB_TOKEN", None)
+    ghcr_token = os.environ.pop("GHCR_TOKEN", None)
+    token = ghcr_token if ghcr else hub_token
     roles = ("runtime", "app") if role == "release" else (role,)
     pending = []
     for component in roles:
@@ -179,19 +211,22 @@ def publish(repository, role, username, source=None, *, via_crane=False, visibil
         image = json.loads(subprocess.check_output(["docker", "image", "inspect", ref]))[0]
         pending.append((component, image, tags_for(image, component)))
     if use_docker_login:
-        # Only public metadata is needed. Docker or crane handles registry auth.
+        # Docker or crane handles registry authentication.
         token = None
     elif not token:
-        token = getpass("Docker Hub access token: ")
+        registry = "GHCR" if ghcr else "Docker Hub"
+        token = getpass(f"{registry} access token: ")
         if not token:
-            raise ValueError("Missing Docker Hub access token")
-    actual = repository_visibility(repository, username, token, create_public=create_public)
-    if visibility != "auto" and visibility != actual:
-        raise ValueError(f"Expected a {visibility} repository, Docker Hub reports {actual}. Nothing uploaded.")
-    if actual == "public" and "runtime" in roles and visibility != "public":
-        raise ValueError("The full runtime includes third-party files. If cleared for redistribution, "
-                         "select --visibility public explicitly. Use push-app for program-only publishing.")
-    print(f"Verified {actual} repository {repository}. Publishing: {', '.join(roles)}.", flush=True)
+            raise ValueError(f"Missing {registry} access token")
+    if not ghcr:
+        actual = repository_visibility(repository, username, token, create_public=create_public)
+        if visibility != "auto" and visibility != actual:
+            raise ValueError(f"Expected a {visibility} repository, Docker Hub reports {actual}. Nothing uploaded.")
+        if actual == "public" and "runtime" in roles and visibility != "public":
+            raise ValueError("The full runtime includes third-party files. If cleared for redistribution, "
+                             "select --visibility public explicitly. Use push-app for program-only publishing.")
+        print(f"Verified {actual} Docker Hub repository {repository}.", flush=True)
+    print(f"Publishing {', '.join(roles)} to {repository}.", flush=True)
     for component, image, _ in pending:
         check_content(image["Id"], component)
     env = dict(os.environ)
@@ -206,7 +241,8 @@ def publish(repository, role, username, source=None, *, via_crane=False, visibil
             auth = base64.b64encode(f"{username}:{token}".encode()).decode()
             config = Path(folder) / "config.json"
             config.touch(mode=0o600)
-            config.write_text(json.dumps({"auths": {"https://index.docker.io/v1/": {"auth": auth}}}))
+            host = "ghcr.io" if ghcr else "https://index.docker.io/v1/"
+            config.write_text(json.dumps({"auths": {host: {"auth": auth}}}))
         for _, image, tags in pending:
             if via_crane:
                 # The Colima VM can be offline while the Mac has registry access.
@@ -228,32 +264,39 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("build-app", "build-runtime", "push-app", "push-runtime",
                                           "push-release", "export-runtime"))
-    parser.add_argument("repository", type=repo_name, help="Docker Hub namespace/repository")
+    parser.add_argument("repository", type=repo_name, help="namespace/repository or ghcr.io/owner/repository")
     parser.add_argument("--zip", type=Path, default=ROOT / bundle.NAME)
     parser.add_argument("--revision", default="local")
-    parser.add_argument("--username", default=os.environ.get("DOCKERHUB_USERNAME"))
+    parser.add_argument("--ndk", type=Path, help="Build the current x86-64 adapter using NDK 28.2.13676358")
+    parser.add_argument("--username", help="Registry login (defaults to the repository owner)")
     parser.add_argument("--source", type=repo_name, help="Local image repository to use for push commands")
     parser.add_argument("--via-crane", action="store_true", help="Push from the host when Docker has no network access")
     parser.add_argument("--visibility", choices=("auto", "public", "private"), default="auto",
-                        help="Check the existing repository. Public runtime uploads require --visibility public.")
+                        help="Docker Hub only. Public runtime uploads require --visibility public.")
     parser.add_argument("--create-public", action="store_true",
                         help="Create the specified public repository only if it is missing. Requires --visibility public.")
     parser.add_argument("--use-docker-login", action="store_true",
-                        help="Use Docker's current session to push to an existing public repository")
+                        help="Use Docker's current session for GHCR or an existing public Docker Hub repository")
+    parser.add_argument("--confirm-redistribution", action="store_true",
+                        help="Confirm permission to distribute the full runtime to the selected GHCR package")
     args = parser.parse_args()
     if not args.action.startswith("push-") and (
-            args.source or args.via_crane or args.visibility != "auto" or args.create_public or args.use_docker_login):
+            args.source or args.via_crane or args.visibility != "auto" or args.create_public or
+            args.use_docker_login or args.confirm_redistribution):
         parser.error("Publishing options require a push command")
+    if args.ndk and args.action != "build-app":
+        parser.error("--ndk requires build-app")
     if args.action == "build-app":
-        build_app(args.repository, args.revision)
+        build_app(args.repository, args.revision, args.ndk)
     elif args.action == "build-runtime":
         build_runtime(args.repository, args.zip)
     elif args.action == "export-runtime":
         export_runtime(args.repository, args.zip)
     else:
-        publish(args.repository, args.action.split("-")[1], args.username or args.repository.split("/")[0],
+        username = args.username or os.environ.get("GHCR_USERNAME" if args.repository.startswith(GHCR) else "DOCKERHUB_USERNAME")
+        publish(args.repository, args.action.split("-")[1], username or args.repository.split("/")[-2],
                 args.source, via_crane=args.via_crane, visibility=args.visibility, create_public=args.create_public,
-                use_docker_login=args.use_docker_login)
+                use_docker_login=args.use_docker_login, confirm_redistribution=args.confirm_redistribution)
 
 
 if __name__ == "__main__":

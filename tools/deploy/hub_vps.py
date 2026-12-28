@@ -70,8 +70,8 @@ def checksum(text):
 
 def check_repo(value):
     # Local distribution registry for isolated end-to-end testing.
-    require(re.fullmatch(r"(?:127\.0\.0\.1:[0-9]{1,5}/)?[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*", value),
-            "Expected namespace/repository")
+    require(re.fullmatch(r"(?:ghcr\.io/|127\.0\.0\.1:[0-9]{1,5}/)?[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*", value),
+            "Expected namespace/repository or ghcr.io/owner/repository")
     return value
 
 
@@ -80,7 +80,9 @@ def image_identity(meta, repo, role):
     require(meta["Os"] == "linux" and meta["Architecture"] == "amd64", "Wrong platform")
     require(labels.get("io.cochelper.component") == role and labels.get("io.cochelper.build") == "190032019",
             "Wrong component or incompatible game build")
-    refs = {ref.removeprefix("docker.io/") for ref in meta.get("RepoDigests") or []}
+    refs = meta.get("RepoDigests") or []
+    if repo.count("/") == 1:
+        refs = {ref.removeprefix("docker.io/") for ref in refs}
     matches = [ref for ref in refs if re.fullmatch(re.escape(repo) + r"@sha256:[a-f0-9]{64}", ref)]
     require(len(matches) == 1, "Cannot pin image digest")
     if role == "runtime":
@@ -316,7 +318,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("migrate", "status", "update", "retry", "rollback", "watch"))
     parser.add_argument("--directory", type=Path, default=Path.cwd())
-    parser.add_argument("--repository", help="Docker Hub namespace/repository for initial migration")
+    parser.add_argument("--repository", help="Docker Hub or GHCR repository for initial migration")
     runtime = parser.add_mutually_exclusive_group()
     runtime.add_argument("--runtime-repository", dest="runtime_source", help="Separate repository for resources")
     runtime.add_argument("--use-installed-runtime", dest="runtime_source", action="store_const", const=INSTALLED,

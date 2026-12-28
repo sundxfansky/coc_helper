@@ -1,12 +1,12 @@
 # 两个 Docker 镜像的发布和升级
 
-适用于国际服 19.32.18，构建 190032019。[dddddongyang/cochelper](https://hub.docker.com/r/dddddongyang/cochelper) 提供程序和运行资源两份公开镜像，均可免登录拉取。完整游戏资源与程序独立管理。下表列出各类标签的用途，实际已发布版本请看[标签页](https://hub.docker.com/r/dddddongyang/cochelper/tags)。
+适用于国际服 19.32.18，构建 190032019。程序和完整运行资源以不同标签发布到 [GitHub 容器仓库（GHCR）](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) 的 `ghcr.io/sundxfansky/coc_helper`，支持匿名拉取。Docker Hub 保留历史版本，暂停更新。
 
 | 标签 | 用途 | 什么时候更新 |
 | --- | --- | --- |
-| `app-19.32.18` | 日常跟踪的程序，含前端、Python 服务和运行依赖 | 通过检查的 `master` 推送 |
+| `app-19.32.18` | 日常跟踪的程序，含前端、Python 服务、原生桥接库和运行依赖 | 通过检查的 `master` 推送 |
 | `app-<40 位提交号>` | 同一个程序镜像的提交标签，用于指定版本 | 随程序一起发布 |
-| `runtime-19.32.18-40f9ae7c7bb4` | 资源导入器和已验证的 ZIP，含数据库、美术、API 34 文件、x86-64 运行库和适配层 | 只在受信机器上单独发布 |
+| `runtime-19.32.18-40f9ae7c7bb4` | 资源导入器和已验证的 ZIP，含数据库、美术、API 34 文件、x86-64 运行库和适配层 | 首次迁移或资源版本变更时单独发布 |
 
 ## 立即运行和本地开发
 
@@ -23,7 +23,7 @@ docker compose -f compose.hub.yaml ps -a
 **本地已有原始 ZIP**。将 [compose.hub.yaml](../compose.hub.yaml) 和 [compose.zip.yaml](../compose.zip.yaml) 放在 `COCHelper-Runtime-19.32.18.zip` 旁。导入器使用与查看器相同的程序镜像，只读挂载 ZIP 并核对 SHA-256。也可用 `COCHELPER_RUNTIME_ZIP` 指定文件路径。
 
 ```sh
-export COCHELPER_REPOSITORY=dddddongyang/cochelper
+export COCHELPER_REPOSITORY=ghcr.io/sundxfansky/coc_helper
 docker compose -f compose.hub.yaml -f compose.zip.yaml up -d --wait --wait-timeout 300
 ```
 
@@ -31,13 +31,13 @@ docker compose -f compose.hub.yaml -f compose.zip.yaml up -d --wait --wait-timeo
 
 ```sh
 docker load -i runtime-19.32.18-40f9ae7c7bb4.tar.gz
-export COCHELPER_REPOSITORY=dddddongyang/cochelper
+export COCHELPER_REPOSITORY=ghcr.io/sundxfansky/coc_helper
 export COCHELPER_RUNTIME_REPOSITORY=local/cochelper
 export COCHELPER_RUNTIME_PULL_POLICY=never
 docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 ```
 
-要切换仓库可设置 `COCHELPER_REPOSITORY=账号/仓库名` 并导出。程序和资源分开托管时另设 `COCHELPER_RUNTIME_REPOSITORY`。私有仓库先用 `docker login` 登录。从离线模式切回公开仓库时，执行 `unset COCHELPER_RUNTIME_PULL_POLICY COCHELPER_RUNTIME_REPOSITORY COCHELPER_REPOSITORY`。
+手里已有旧版 `compose.hub.yaml` 时，可在同一目录设置 `export COCHELPER_REPOSITORY=ghcr.io/sundxfansky/coc_helper`，沿用项目名、端口和原来的卷。确认没有进行中的战斗再启动。程序和资源分开托管时另设 `COCHELPER_RUNTIME_REPOSITORY`。私有 GHCR 包先用 `docker login ghcr.io` 登录。从离线模式切回公开仓库时，执行 `unset COCHELPER_RUNTIME_PULL_POLICY COCHELPER_RUNTIME_REPOSITORY COCHELPER_REPOSITORY`。
 
 下列命令默认使用两个公开镜像。ZIP 模式请在所有命令的 `-f compose.hub.yaml` 后保留 `-f compose.zip.yaml`。离线镜像模式请保留环境变量。
 
@@ -60,7 +60,7 @@ docker compose -f compose.hub.yaml up -d --no-deps --wait --wait-timeout 300 vie
 **要沿用 Mac 一键部署**，仅需拉取资源镜像。下面的命令从停止状态的容器复制 ZIP，校验完整 SHA-256 后写入仓库根目录，遇到同名文件会停止。再双击 `一键部署.command`。自编译原生适配层仍需 NDK。
 
 ```sh
-runtime_repo="${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:-dddddongyang/cochelper}}"
+runtime_repo="${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:-ghcr.io/sundxfansky/coc_helper}}"
 if [ "${COCHELPER_RUNTIME_PULL_POLICY:-missing}" != never ]; then
   docker pull --platform linux/amd64 "$runtime_repo:runtime-19.32.18-40f9ae7c7bb4"
 fi
@@ -93,46 +93,33 @@ curl -fsS http://127.0.0.1:8795/health
 
 开发者可以在空闲的双名额 Docker 测试实例运行 `node tools/deploy/check-guests.cjs`。需要本机 Chrome 和 Node 可加载的 Playwright。可用 `COCHELPER_TEST_PORT` 指定本机映射端口。测试会写入一份测试配兵，加 `--expiry` 会额外验证约五分钟的真实断线回收。
 
-## 首次发布
+## 在 GitHub 发布镜像
 
-使用自己的仓库名替换下面的示例。公开仓库允许所有人拉取其中的镜像，标签之间不能分配不同的读取权限。需要不同访问范围时使用独立仓库或本地资源。不要把已有完整资源的私有仓库直接调成公开。参见 [Docker Hub 仓库访问管理](https://docs.docker.com/docker-hub/repos/manage/access/)。
+[发布工作流](../.github/workflows/publish-app.yml)只在 `sundxfansky/coc_helper` 的 `master` 上发布。它通过短期 `GITHUB_TOKEN` 写入 GHCR，权限为 `contents: read` 和 `packages: write`。不需要 Docker Hub 凭据。请只给受信维护者修改工作流和推送到该分支的权限。
 
-**仅发布程序**。在干净的源码目录使用 Docker 和 Python 3.9+。首次推送可使用已有的 Docker 登录。该模式会匿名核对公开仓库名和可见性，推送认证由 Docker 负责。
+首次迁移从原公开镜像的固定摘要取出 ZIP，核对完整 SHA-256 后，在只含导入脚本和 ZIP 的隔离目录中构建资源镜像。后续发布复用 GHCR 中的资源。程序镜像使用 NDK 28.2.13676358 从源码编译桥接库并校验哈希，因此即使原始 ZIP 内是旧版桥接库，容器也会使用修复了 TH19 驻军的版本。发布前会验证 Compose 启动、原生战斗、实时下兵、回放和 TH19 驻军，先推送提交标签，最后更新 `app-19.32.18`。
+
+### 手动发布到自己的 GHCR 仓库
+
+将示例仓库替换为你有权发布的 GitHub 仓库小写路径。使用已登录的 Docker 会话，或省略 `--use-docker-login`，按隐藏提示输入有发布权限的令牌。不要把令牌写进配置文件、命令历史或聊天。GitHub 新建容器包默认私有，需要匿名拉取时，在 [Package settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) 中将包设为公开。可见性适用于该包的全部标签。
 
 ```sh
-export COCHELPER_REPOSITORY=yourname/cochelper
-python3 -B tools/deploy/images.py build-app "$COCHELPER_REPOSITORY" --revision "$(git rev-parse HEAD)"
-docker login
-python3 -B tools/deploy/images.py push-app "$COCHELPER_REPOSITORY" --visibility public --use-docker-login
+export COCHELPER_REPOSITORY=ghcr.io/yourname/cochelper
+docker login ghcr.io
+python3 -B tools/deploy/images.py build-app "$COCHELPER_REPOSITORY" --revision "$(git rev-parse HEAD)" --ndk "$ANDROID_HOME/ndk/28.2.13676358"
+python3 -B tools/deploy/images.py push-app "$COCHELPER_REPOSITORY" --use-docker-login
 ```
 
-也可省略 `--use-docker-login`，按终端隐藏提示输入 Docker Hub 读写令牌。组织仓库另加 `--username 个人用户名`。在令牌模式下，`--visibility public --create-public` 可在仓库不存在时新建公开仓库，已有仓库的可见性保持不变。选择 `--visibility private` 时只允许私有目标。令牌不得写进 Git、命令行或聊天。
+### 单独发布完整资源
 
-**完整运行资源**包含游戏库、美术、数据库和 Android 系统文件。程序的 MIT 许可不覆盖这些第三方文件。请先核对分发权限，参考 [Supercell 粉丝内容政策](https://supercell.com/en/fan-content-policy/) 和 [Android SDK 许可](https://developer.android.com/studio/terms)。未确认时使用上面的本地 ZIP 或本地资源镜像。
-
-在持有已验证 ZIP 的可信机器上，`build-runtime` 默认从源码根目录读取原包，也可使用 `--zip /path/to/file.zip`。构建和安装校验完整 SHA-256。仅在有权再分发时运行对应的发布命令。
+仅在有权再分发所含第三方库和美术时使用。将已验证的 `COCHelper-Runtime-19.32.18.zip` 放在项目根目录，或用 `--zip` 指定文件。脚本在构建和推送前都会检查资源内容。若程序和资源需要不同访问权限，请分包管理，或用本地 ZIP。
 
 ```sh
 python3 -B tools/deploy/images.py build-runtime "$COCHELPER_REPOSITORY"
-python3 -B tools/deploy/images.py push-runtime "$COCHELPER_REPOSITORY" --visibility public
+python3 -B tools/deploy/images.py push-runtime "$COCHELPER_REPOSITORY" --use-docker-login --confirm-redistribution
 ```
 
-若两个镜像都已构建，`push-release` 按资源、程序提交、程序更新标签的顺序发布。公开发布完整资源需显式选择 `--visibility public`。使用已加载的离线镜像时加 `--source local/cochelper`。程序发布不需要读取完整资源。
-
-如果 Docker 虚拟机无法连接 Docker Hub，而宿主机可以联网，可在宿主机安装 [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) 并给发布命令加上 `--via-crane`。此模式会把验证过的镜像按 ID 暂存为 tar，再通过宿主机上传。请预留约 1 GiB 临时空间。仓库可见性检查和令牌使用方式保持一致。
-
-## 让 master 自动发布程序
-
-在自己的 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中设置以下配置。只给可信维护者写入 `master` 和修改发布工作流的权限。
-
-| 类型 | 名称 | 值 |
-| --- | --- | --- |
-| Variable | `DOCKERHUB_REPOSITORY` | 仓库名，例如 `dddddongyang/cochelper` |
-| Variable | `DOCKERHUB_VISIBILITY` | 可设为 `public` 或 `private`，默认 `auto` 按实际仓库发布程序 |
-| Variable | `DOCKERHUB_USERNAME` | 组织仓库需要填写实际登录用户，个人仓库默认使用命名空间 |
-| Secret | `DOCKERHUB_TOKEN` | 单独的 Docker Hub 读写令牌 |
-
-每次推送到 `master`，[工作流](../.github/workflows/publish-app.yml)执行源码测试、构建并检查程序镜像，然后发布。没有配置仓库名时只测试和构建。GitHub Actions 无需原始 ZIP、运行库或 VPS 的 SSH 密钥。不要把资源提交到 Git。全量原生战斗须在持有私有资源的环境中验收。
+同时发布两个镜像时可用 `push-release`，它按资源、程序提交、程序更新标签的顺序推送。Docker 虚拟机离线时，可安装 [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) 并加 `--via-crane`，预留约 1 GiB 临时空间。`--visibility` 和 `--create-public` 仅供旧的 Docker Hub 手动发布流程使用。
 
 ## 把已安装的 VPS 接入更新
 
@@ -148,11 +135,11 @@ scp tools/deploy/hub_vps.py tools/deploy/cochelper-update.service root@vps:COCHe
 
 ```sh
 cd ~/COCHelper-VPS-19.32.18-amd64
-python3 hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime
+python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime
 python3 hub_vps.py status
 ```
 
-完整资源也从远程仓库读取时，首次接入可省略 `--use-installed-runtime`。资源在不同仓库时改用 `--runtime-repository 账号/仓库名`。仅当仓库私有时需要预先用只读令牌执行 `docker login`。更新器记住首次选定的来源。
+完整资源也从远程仓库读取时，首次接入可省略 `--use-installed-runtime`。资源在不同仓库时改用 `--runtime-repository 账号/仓库名`。仅当仓库私有时需要预先用只读令牌执行 `docker login`。更新器记住首次选定的来源。已绑定旧仓库的 VPS 不会自动切换，重复运行 `migrate` 也不会覆盖该设置。
 
 确认状态中 `pending` 为 `false`，`health.revision` 对应预期提交并在实际反代地址打开村庄。需要持续检查时，以下示例适用于 root 的默认安装目录和 systemd。其他用户可以先用 `python3 hub_vps.py watch` 在前台运行。请让更新器与登录 Docker 的用户保持一致。
 

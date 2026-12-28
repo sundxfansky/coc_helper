@@ -1,5 +1,6 @@
 """Hermetic publisher and transactional updater checks. No live account required."""
 from contextlib import contextmanager
+import base64
 import json
 import os
 from pathlib import Path
@@ -97,6 +98,89 @@ class Registry(unittest.TestCase):
                 deploy.check_repo(invalid)
         with self.assertRaises(ValueError):
             deploy.image_identity(metadata(), "other/repo", "app")
+
+    def test_ghcr_defaults_and_digest_pinning(self):
+        ghcr = "ghcr.io/" + REPO
+        self.assertEqual(images.repo_name(ghcr), ghcr)
+        self.assertEqual(deploy.check_repo(ghcr), ghcr)
+        self.assertEqual(images.source_label(ghcr), ["--label", "org.opencontainers.image.source=https://github.com/" + REPO])
+        self.assertFalse(images.source_label(REPO))
+        for name in ("compose.hub.yaml", "compose.zip.yaml"):
+            self.assertIn("ghcr.io/sundxfansky/coc_helper", (images.ROOT / name).read_text())
+        for invalid in ("ghcr.io/u", "ghcr.io/user/repo:v1", "ghcr.io/o/p/q", "elsewhere.example/o/p"):
+            with self.assertRaises(ValueError):
+                images.repo_name(invalid)
+            with self.assertRaises(ValueError):
+                deploy.check_repo(invalid)
+        pin = "ghcr.io/" + DIGEST
+        meta = dict(metadata(), RepoDigests=[DIGEST, pin])
+        self.assertEqual(deploy.image_identity(meta, ghcr, "app")["image"], pin)
+        self.assertEqual(deploy.keep_tag(pin), ghcr + ":cochelper-keep-" + "a" * 64)
+        meta["RepoDigests"] = ["docker.io/" + pin]
+        with self.assertRaisesRegex(ValueError, "digest"):
+            deploy.image_identity(meta, ghcr, "app")
+
+    def test_ghcr_requires_explicit_runtime_release_and_does_not_use_hub_visibility(self):
+        ghcr = "ghcr.io/" + REPO
+        with patch.object(images, "hub_request") as api, patch.object(images.subprocess, "check_output") as inspect:
+            for role in ("release", "runtime"):
+                with self.assertRaisesRegex(ValueError, "confirm-redistribution"):
+                    images.publish(ghcr, role, "developer", use_docker_login=True)
+            with self.assertRaisesRegex(ValueError, "visibility"):
+                images.publish(ghcr, "app", "developer", visibility="public")
+            with self.assertRaisesRegex(ValueError, "only to GHCR"):
+                images.publish(REPO, "runtime", "developer", confirm_redistribution=True)
+            api.assert_not_called()
+            inspect.assert_not_called()
+
+    def test_ghcr_release_uses_only_selected_registry_and_checks_both_images(self):
+        ghcr = "ghcr.io/" + REPO
+        runtime = json.dumps([dict(metadata("runtime"), Id="runtime-id")])
+        app = json.dumps([dict(metadata(), Id="app-id")])
+        for logged_in in (False, True):
+            pushed = []
+
+            def docker(args, env, check):
+                self.assertTrue(check)
+                for key in ("GHCR_TOKEN", "DOCKERHUB_TOKEN"):
+                    self.assertNotIn(key, env)
+                if logged_in:
+                    self.assertEqual(env["DOCKER_CONFIG"], "/fixture")
+                else:
+                    config = json.loads((Path(env["DOCKER_CONFIG"]) / "config.json").read_text())
+                    self.assertEqual(config["auths"], {"ghcr.io": {
+                        "auth": base64.b64encode(b"developer:fixture-ghcr").decode()}})
+                if args[1] == "push":
+                    pushed.append(args[2])
+
+            with patch.dict(os.environ, DOCKER_CONFIG="/fixture", DOCKER_HOST="unix:///fake.sock",
+                            GHCR_TOKEN="fixture-ghcr", DOCKERHUB_TOKEN="fixture-hub"), \
+                    patch.object(images, "hub_request") as api, patch.object(images, "getpass") as prompt, \
+                    patch.object(images.subprocess, "check_output", side_effect=[runtime, app]), \
+                    patch.object(images, "check_content") as verify, \
+                    patch.object(images.subprocess, "run", side_effect=docker):
+                images.publish(ghcr, "release", "developer", use_docker_login=logged_in, confirm_redistribution=True)
+                api.assert_not_called()
+                prompt.assert_not_called()
+                self.assertEqual(verify.call_args_list, [call("runtime-id", "runtime"), call("app-id", "app")])
+                self.assertEqual(pushed, [ghcr + ":" + tag for tag in (deploy.RESOURCES, "app-" + SHA, deploy.APP)])
+
+    def test_ghcr_rejects_changed_runtime_before_push(self):
+        image = json.dumps([dict(metadata("runtime"), Id="runtime-id")])
+        with patch.object(images.subprocess, "check_output", side_effect=[image, "incorrect  /input.zip\n"]), \
+                patch.object(images.subprocess, "run") as run, self.assertRaisesRegex(ValueError, "archive inside"):
+            images.publish("ghcr.io/" + REPO, "runtime", "developer", use_docker_login=True,
+                           confirm_redistribution=True)
+        run.assert_not_called()
+
+    def test_reject_unknown_adapter_before_docker_build(self):
+        def build(folder, **kwargs):
+            (folder / "libclash_sim.so").write_bytes(b"wrong")
+
+        with patch("clash_sim.build_worker", side_effect=build), patch.object(images.subprocess, "run") as docker, \
+                self.assertRaisesRegex(ValueError, "adapter checksum"):
+            images.build_app("ghcr.io/" + REPO, SHA, Path("ndk"))
+        docker.assert_not_called()
 
     def test_public_app_only_auto_and_explicit_full_release(self):
         public = {"namespace": "developer", "name": "cochelper", "is_private": False}

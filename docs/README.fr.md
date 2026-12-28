@@ -18,7 +18,7 @@ Avant de réutiliser un serveur, les lanceurs vérifient la version du jeu, le c
 
 ## Utiliser les deux images Docker en local
 
-Télécharge [compose.hub.yaml](../compose.hub.yaml) dans un dossier vide ou utilise le fichier de cette branche. Docker Compose récupère [les deux images publiques](https://hub.docker.com/r/dddddongyang/cochelper/tags) du programme et des ressources. Il suffit d’un environnement Docker compatible `linux/amd64`. Aucun compte, APK ou ZIP local n’est nécessaire.
+Télécharge [compose.hub.yaml](../compose.hub.yaml) dans un dossier vide ou utilise le fichier de cette branche. Docker Compose récupère [les deux images publiques de GHCR](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) du programme et des ressources. Il suffit d’un environnement Docker compatible `linux/amd64`. Aucun compte, APK ou ZIP local n’est nécessaire.
 
 ```sh
 docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
@@ -28,7 +28,7 @@ Si tu as déjà l’archive vérifiée `COCHelper-Runtime-19.32.18.zip`, place-l
 
 Ouvre [le village](http://127.0.0.1:8795/?lang=fr). Si le port est occupé, exécute `export COCHELPER_PORT=18795` avant de démarrer. L’importateur vérifie les ressources, puis s’arrête. Le programme lit le volume en lecture seule et conserve les armées séparément. Depuis les sources, ajoute `-f compose.dev.yaml` après les autres fichiers Compose pour monter le code local. Actualise la page pour les changements web et redémarre `viewer` pour Python.
 
-Une fois le dépôt et le jeton configurés, chaque envoi sur `master` teste et publie uniquement le programme. Respecte les autorisations de redistribution des ressources. Sur un VPS déjà installé, `python3 hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime` conserve le ZIP, le volume vérifié et la passerelle.
+Après validation des tests sur `master`, GitHub Actions publie le programme sur GHCR. Les mises à jour réutilisent les ressources vérifiées, qui ont leur propre étiquette. Les publications sur Docker Hub sont suspendues. Pour migrer une première fois depuis une installation hors ligne sur un VPS, `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` conserve le ZIP, le volume et la passerelle.
 
 ### Partager le serveur Docker
 

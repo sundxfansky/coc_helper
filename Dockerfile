@@ -3,7 +3,7 @@ COPY tools/deploy/nginx.conf /etc/nginx/nginx.conf
 USER 101:101
 ENTRYPOINT ["nginx", "-g", "daemon off;"]
 
-FROM python:3.12-slim-bookworm AS viewer
+FROM python:3.12-slim-bookworm AS viewer-base
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
@@ -34,3 +34,10 @@ ENV COCHELPER_REVISION=$REVISION
 USER 10001:10001
 EXPOSE 8795
 CMD ["python", "tools/village-viewer/serve_intl.py", "--container"]
+
+# Release builds supply just the verified adapter compiled from this checkout.
+# The offline target still works with Docker alone and the original runtime ZIP.
+FROM viewer-base AS viewer-release
+COPY --from=compiled-bridge /libclash_sim.so /app/native-bridge/libclash_sim.so
+
+FROM viewer-base AS viewer

@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 from clash_sim import build_worker
-from portable_runtime import PORTABLE, digest, verify_portable
+from portable_runtime import BINARIES, PORTABLE, digest, verify_portable
 from linux_runtime import DEFAULT_LINKER, docker_amd64_image, docker_amd64_options
 
 SOURCE = Path(__file__).resolve().parent
@@ -95,6 +95,7 @@ def compile_worker(ndk):
 def prepare_worker(ndk=NDK, *, allow_portable=False, in_container=False):
     source, count = verify_inputs()
     directory = NATIVE
+    adapter = None
     if in_container:
         if platform.system() != "Linux" or platform.machine() != "x86_64":
             raise RuntimeError("The packaged viewer requires Linux x86_64")
@@ -109,7 +110,16 @@ def prepare_worker(ndk=NDK, *, allow_portable=False, in_container=False):
         ):
             if not path.samefile(target):
                 raise RuntimeError(f"Unexpected runtime mount: {target}")
-        command = ["env", "-i", "LD_LIBRARY_PATH=/bridge:/intl", str(DEFAULT_LINKER)]
+        # A release can update the adapter without replacing the read-only resource ZIP.
+        libraries = "/bridge:/intl"
+        packaged = ROOT / "native-bridge"
+        if packaged.exists() or packaged.is_symlink():
+            adapter = packaged / "libclash_sim.so"
+            if (packaged.is_symlink() or adapter.is_symlink() or not adapter.is_file()
+                    or digest(adapter) != BINARIES[adapter.name]):
+                raise ValueError("Unexpected packaged adapter")
+            libraries = f"{packaged}:{libraries}"
+        command = ["env", "-i", f"LD_LIBRARY_PATH={libraries}", str(DEFAULT_LINKER)]
         image = "local-api34"
     elif allow_portable and not Path(ndk).is_dir() and (ROOT / PORTABLE).exists():
         directory = ROOT / PORTABLE
@@ -133,7 +143,7 @@ def prepare_worker(ndk=NDK, *, allow_portable=False, in_container=False):
         "inputsChecked": count,
         "inputsSha256": digest(INPUT / "inputs.json"),
         "image": image,
-        "bridgeSha256": digest(directory / "libclash_sim.so"),
+        "bridgeSha256": digest(adapter or directory / "libclash_sim.so"),
         "workerSha256": digest(directory / "replay-worker"),
         "engineSha256": digest(INPUT / "lib/x86_64/libg.so"),
     }

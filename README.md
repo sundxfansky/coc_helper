@@ -18,7 +18,7 @@ The launchers check the build, Simplified Chinese, layout links and updated cont
 
 ## Use the two Docker images locally
 
-Download [compose.hub.yaml](compose.hub.yaml) to an empty directory or use it from this branch. Docker Compose pulls the [public app and runtime images](https://hub.docker.com/r/dddddongyang/cochelper/tags) for `linux/amd64`. You can start without an account, a local APK or a ZIP.
+Download [compose.hub.yaml](compose.hub.yaml) to an empty directory or use it from this branch. Docker Compose pulls the [public app and runtime images on GHCR](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) for `linux/amd64`. You can start without an account, a local APK or a ZIP.
 
 ```sh
 docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
@@ -28,7 +28,7 @@ To reuse a verified `COCHelper-Runtime-19.32.18.zip`, place it next to the confi
 
 Open [the viewer](http://127.0.0.1:8795/?lang=en). If needed, set `export COCHELPER_PORT=18795` before starting. The importer exits after verifying the volume. The application mounts it read-only. Armies have a separate volume. Add `-f compose.dev.yaml` after the other Compose files in a source checkout to mount your local code. Refresh for web changes and restart the viewer for Python changes.
 
-With the repository and token configured, pushes to `master` test and publish only the program. Distribute third-party runtime files only with appropriate permission. Existing VPS installations can use `hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime` to keep their verified ZIP, resource volume and gateway.
+GitHub Actions publishes the program to GHCR after tests on `master`. The verified runtime has a separate tag and is reused across program updates. Docker Hub updates are paused. For a first migration from an offline VPS installation, use `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` to keep the existing ZIP, volume and gateway.
 
 ### Sharing a Docker viewer
 

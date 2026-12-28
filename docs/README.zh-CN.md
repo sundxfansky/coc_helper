@@ -6,7 +6,7 @@ COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Li
 
 ## 用两个 Docker 镜像启动和开发
 
-在空目录下载 [compose.hub.yaml](../compose.hub.yaml)，或直接使用本分支根目录的文件。Docker Compose 会从 [Docker Hub](https://hub.docker.com/r/dddddongyang/cochelper/tags) 匿名拉取程序和运行资源。需要支持 `linux/amd64` 的 Docker 环境，无需另备 APK 或 ZIP。
+在空目录下载 [compose.hub.yaml](../compose.hub.yaml)，或直接使用本分支根目录的文件。Docker Compose 会从 [GitHub 容器仓库（GHCR）](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) 匿名拉取程序和运行资源。需要支持 `linux/amd64` 的 Docker 环境，无需另备 APK 或 ZIP。
 
 ```sh
 docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
@@ -16,7 +16,7 @@ docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 
 打开[村庄](http://127.0.0.1:8795/?lang=zh-CN)。端口占用时可在启动前设置 `export COCHELPER_PORT=18795`，再访问对应端口。导入器校验资源卷后退出，程序只读挂载，配兵保存在独立卷。开发时在源码目录把 `-f compose.dev.yaml` 加在其他 Compose 文件后面，前端改完刷新，Python 改完重启 `viewer`。
 
-配置仓库和令牌后，推送到 `master` 只测试和发布程序。完整资源须按授权范围单独分发。已有 VPS 可用 `python3 hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime` 复用原始 ZIP、资源卷和网关。
+推送到 `master` 并通过测试后，GitHub Actions 会把程序发布到 GHCR。资源使用独立标签，更新程序时复用。Docker Hub 已暂停更新。从离线 VPS 安装首次接入时，可用 `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` 保留 ZIP、资源卷和网关。
 
 ### 多人共用 Docker 版
 

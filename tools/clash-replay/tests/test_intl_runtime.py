@@ -90,6 +90,32 @@ class InternationalRelease(unittest.TestCase):
                 runtime.prepare_worker(in_container=True)
             probe.assert_called_once()
 
+    def test_packaged_adapter_is_pinned_and_preferred_only_in_container(self):
+        guest = {"kernel": "Linux", "machine": "x86_64", "bridgeBuild": runtime.BUILD}
+        folder = self.root / "native-bridge"
+        folder.mkdir()
+        adapter = folder / "libclash_sim.so"
+        with (
+            patch.object(runtime, "ROOT", self.root),
+            patch.object(runtime, "verify_inputs", return_value=({"apk_version_code": str(runtime.BUILD)}, 130)),
+            patch.object(runtime.platform, "system", return_value="Linux"),
+            patch.object(runtime.platform, "machine", return_value="x86_64"),
+            patch.object(runtime, "verify_portable"),
+            patch.object(Path, "samefile", return_value=True),
+            patch.object(runtime, "digest", return_value="bad"),
+            patch.object(runtime.subprocess, "check_output", return_value=json.dumps(guest)) as probe,
+        ):
+            with self.assertRaisesRegex(ValueError, "packaged adapter"):
+                runtime.prepare_worker(in_container=True)
+            adapter.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "packaged adapter"):
+                runtime.prepare_worker(in_container=True)
+            probe.assert_not_called()
+            with patch.dict(runtime.BINARIES, {adapter.name: "bad"}):
+                command, info = runtime.prepare_worker(in_container=True)
+            self.assertIn(f"LD_LIBRARY_PATH={folder}:/bridge:/intl", command)
+            self.assertEqual(info["bridgeSha256"], "bad")
+
     def test_packaged_worker_rejects_wrong_abi_without_fallback(self):
         with (
             patch.object(runtime, "verify_inputs", return_value=({}, 130)),

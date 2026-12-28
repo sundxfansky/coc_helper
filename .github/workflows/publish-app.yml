@@ -1,4 +1,4 @@
-name: COCHelper application image
+name: Publish COCHelper to GHCR
 on:
   push:
     branches: [master]
@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: cochelper-app-190032019
@@ -13,11 +14,14 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    if: github.ref == 'refs/heads/master' && github.repository == 'sundxfansky/coc_helper'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     env:
-      REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || 'local/cochelper' }}
+      REPOSITORY: ghcr.io/sundxfansky/coc_helper
+      APP: app-19.32.18
+      RUNTIME: runtime-19.32.18-40f9ae7c7bb4
+      BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -36,22 +40,69 @@ jobs:
           python -B -m unittest discover -s tools/village-viewer
           node --test tools/village-viewer/test-*.mjs
           docker compose -f compose.hub.yaml config --images | sort > "$RUNNER_TEMP/cochelper-images"
-          printf '%s\n' dddddongyang/cochelper:app-19.32.18 dddddongyang/cochelper:runtime-19.32.18-40f9ae7c7bb4 | diff -u - "$RUNNER_TEMP/cochelper-images"
-          COCHELPER_REPOSITORY="$REPOSITORY" docker compose -f compose.hub.yaml config -q
-          COCHELPER_REPOSITORY="$REPOSITORY" docker compose -f compose.hub.yaml -f compose.zip.yaml config -q
-          COCHELPER_REPOSITORY="$REPOSITORY" COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never \
+          printf '%s\n' "$REPOSITORY:$APP" "$REPOSITORY:$RUNTIME" | diff -u - "$RUNNER_TEMP/cochelper-images"
+          docker compose -f compose.hub.yaml -f compose.zip.yaml config -q
+          COCHELPER_REPOSITORY=local/test COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never \
             docker compose -f compose.hub.yaml -f compose.dev.yaml config -q
-      - name: Build the program without the private payload
+      - name: Build the program and its pinned native adapter
         run: |
-          python -B tools/deploy/images.py build-app "$REPOSITORY" --revision "$GITHUB_SHA"
-          docker run --rm --network none --read-only --cap-drop ALL "$REPOSITORY:app-19.32.18" \
-            python -B -c 'import os, jsonschema; assert not os.path.lexists("/input.zip"); assert not os.path.exists("/app/.git"); assert not os.path.exists("/intl/libg.so")'
-      - name: Publish the commit tag, then the compatible application channel
-        if: vars.DOCKERHUB_REPOSITORY != ''
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          if [[ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358'
+          fi
+          python -B tools/deploy/images.py build-app "$REPOSITORY" --revision "$GITHUB_SHA" --ndk "$ndk"
+      - name: Import the verified release ZIP once from the previous public registry
         env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          VISIBILITY: ${{ vars.DOCKERHUB_VISIBILITY || 'auto' }}
+          SOURCE: dddddongyang/cochelper@sha256:8e64a4bc1c9db92454ded0db22c77224e2426c62f8280291be4c58d9741a75ff
         run: |
-          test -n "$DOCKERHUB_TOKEN" || { echo "Missing DOCKERHUB_TOKEN secret"; exit 1; }
-          python -B tools/deploy/images.py push-app "$REPOSITORY" --visibility "$VISIBILITY"
+          docker pull --platform linux/amd64 "$SOURCE"
+          docker tag "$SOURCE" "local/import:$RUNTIME"
+          python -B tools/deploy/images.py export-runtime local/import --zip "$RUNNER_TEMP/runtime.zip"
+          python -B tools/deploy/images.py build-runtime "$REPOSITORY" --zip "$RUNNER_TEMP/runtime.zip"
+      - name: Start both images and check live mode, replay and defending archers
+        run: |
+          docker compose -f compose.hub.yaml up -d --pull never --wait --wait-timeout 300
+          curl -fsS http://127.0.0.1:8795/health | jq -e --arg sha "$GITHUB_SHA" '.revision == $sha and .live and .runtime == "docker"'
+          curl -fsS http://127.0.0.1:8795/replay-stage -o "$RUNNER_TEMP/stage.html"
+          grep -q 'data-replay-stage' "$RUNNER_TEMP/stage.html"
+          docker compose -f compose.hub.yaml exec -T viewer python -B - <<'PY'
+          import json, sys
+          sys.path.insert(0, "tools/clash-replay")
+          from clash_sim import ReplayPool
+          from intl_runtime import BINARIES, prepare_worker
+          from verify_intl import REFERENCE
+          from verify_reference import verify_archer_town_hall
+          command, info = prepare_worker(in_container=True)
+          assert info["bridgeSha256"] == BINARIES["libclash_sim.so"]
+          with ReplayPool(1, worker_command=command) as pool:
+              verify_archer_town_hall(pool, json.loads(REFERENCE.read_bytes()))
+          print("TH19 passed with and without defending archers")
+          PY
+      - name: Show startup diagnostics
+        if: failure()
+        run: docker compose -f compose.hub.yaml logs --tail 40
+      - name: Sign in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/ghcr"
+          mkdir -m 700 -p "$DOCKER_CONFIG"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish the verified runtime, commit and application channel
+        run: |
+          python -B tools/deploy/images.py push-release "$REPOSITORY" --use-docker-login --confirm-redistribution
+      - name: Verify remote digests and tags
+        run: |
+          for tag in "$RUNTIME" "app-$GITHUB_SHA" "$APP"; do
+            ref="$REPOSITORY:$tag"
+            digest=$(docker buildx imagetools inspect "$ref" | awk '$1 == "Digest:" {print $2; exit}')
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$ref $digest" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [[ "$tag" == "app-$GITHUB_SHA" ]]; then commit_digest=$digest; fi
+            if [[ "$tag" == "$APP" ]]; then test "$digest" = "$commit_digest"; fi
+            docker pull --quiet --platform linux/amd64 "$ref"
+          done
+      - name: Sign out of GHCR
+        if: always() && env.DOCKER_CONFIG != ''
+        run: docker logout ghcr.io

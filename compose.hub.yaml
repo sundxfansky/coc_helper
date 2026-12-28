@@ -14,14 +14,14 @@ x-common: &common
 services:
   prepare:
     <<: *common
-    image: ${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:-dddddongyang/cochelper}}:runtime-19.32.18-40f9ae7c7bb4
+    image: ${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:-ghcr.io/sundxfansky/coc_helper}}:runtime-19.32.18-40f9ae7c7bb4
     pull_policy: ${COCHELPER_RUNTIME_PULL_POLICY:-missing}
     network_mode: none
     volumes:
       - runtime:/data/local/tmp
   viewer:
     <<: *common
-    image: ${COCHELPER_REPOSITORY:-dddddongyang/cochelper}:${COCHELPER_APP_TAG:-app-19.32.18}
+    image: ${COCHELPER_REPOSITORY:-ghcr.io/sundxfansky/coc_helper}:${COCHELPER_APP_TAG:-app-19.32.18}
     init: true
     restart: unless-stopped
     environment:
