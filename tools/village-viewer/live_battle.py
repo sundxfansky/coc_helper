@@ -2,8 +2,10 @@
 
 import logging
 from collections import Counter, deque
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 from math import ceil
 from secrets import token_urlsafe
 from sys import float_info
@@ -446,77 +448,176 @@ class LiveBattle:
         self.release()
 
 
+ACTIVE_STATES = ("preparing", "running", "paused")
+QUEUE_IDLE_SECONDS = 20
+MAX_WAITING = 16
+
+
+@dataclass
+class Ticket:
+    owner: str | None
+    create: object
+    last_contact: float
+    cancelled: bool = False
+
+
 class LiveBattles:
-    def __init__(self, clock=monotonic):
+    """Reserve one slot per guest. Only the head of the queue may claim a free slot."""
+
+    def __init__(self, clock=monotonic, *, slots=1):
         self.clock = clock
+        self.slots = slots
         self.lock = Lock()
         self.battles = {}
+        self.waiting = {}  # Insertion order is the arrival order of validated requests.
+        self.opening = {}
         self.stopped = Event()
         self.thread = None
 
-    def busy(self):
+    def _active(self):
+        return [b for b in self.battles.values() if b.status in ACTIVE_STATES]
+
+    def counts(self):
         with self.lock:
-            return any(b.status in ("preparing", "running", "paused") for b in self.battles.values())
+            active = len(self.opening) + len(self._active())
+            return {"liveBusy": bool(active or self.waiting), "liveSlots": self.slots,
+                    "liveActive": active, "liveWaiting": len(self.waiting)}
+
+    def busy(self):
+        return self.counts()["liveBusy"]
+
+    def _expire_waiters(self):
+        now = self.clock()
+        for identity, ticket in list(self.waiting.items()):
+            if now - ticket.last_contact > QUEUE_IDLE_SECONDS:
+                del self.waiting[identity]
+
+    def _queued(self, identity):
+        return {"id": identity, "status": "queued", "position": list(self.waiting).index(identity) + 1}
 
     def start(self, pool, document, placed, orders, *, projectiles=False, spells=False, defenses=False, speed=1,
-              actor_visuals=False):
+              actor_visuals=False, owner=None):
+        create = partial(LiveBattle, pool, document, placed, orders, self.clock, projectiles, spells, defenses, speed,
+                         actor_visuals=actor_visuals)
         with self.lock:
             if self.stopped.is_set() or not getattr(pool, "live_available", False):
                 raise ReplayUnavailable("live_unavailable")
-            if any(battle.status in ("preparing", "running", "paused") for battle in self.battles.values()):
-                raise MessageError("live_busy")
-            battle = LiveBattle(pool, document, placed, orders, self.clock, projectiles, spells, defenses, speed,
-                                actor_visuals=actor_visuals)
-            self.battles[battle.id] = battle
+            self._expire_waiters()
+            active = self._active()
+            if (any(b.owner == owner for b in active) or any(t.owner == owner for t in self.opening.values())
+                    or any(t.owner == owner for t in self.waiting.values())):
+                raise MessageError("live_guest_busy" if owner is not None else "live_busy")
+            identity = token_urlsafe(18)
+            ticket = Ticket(owner, create, self.clock())
+            if self.waiting or len(active) + len(self.opening) >= self.slots:
+                if owner is None:
+                    raise MessageError("live_busy")
+                if len(self.waiting) >= MAX_WAITING:
+                    raise MessageError("live_queue_full")
+                self.waiting[identity] = ticket
+                return self._queued(identity)
+            self.opening[identity] = ticket
             if self.thread is None:
                 self.thread = Thread(target=self.drive, name="live-battle-clock", daemon=True)
                 self.thread.start()
-            return battle.snapshot()
+        return self._open(identity, ticket)
 
-    def get(self, identity):
+    def _open(self, identity, ticket):
+        # Acquiring a native worker can block. Never hold the dispatch lock during I/O.
+        battle = None
+        try:
+            battle = ticket.create()
+            battle.id = identity
+            battle.owner = ticket.owner
+            initial = battle.snapshot()
+            with self.lock:
+                if ticket.cancelled or self.stopped.is_set():
+                    raise MessageError("live_missing")
+                self.battles[identity] = battle
+                del self.opening[identity]
+            return initial
+        except BaseException:
+            with self.lock:
+                self.opening.pop(identity, None)
+            if battle is not None:
+                battle.close()
+            raise
+
+    def step(self, identity, request, owner=None):
+        with self.lock:
+            self._expire_waiters()
+            ticket = self.waiting.get(identity) or self.opening.get(identity)
+            if ticket is not None:
+                if ticket.owner != owner or ticket.cancelled:
+                    raise MessageError("live_missing")
+                if request == {"control": "close"}:
+                    self.waiting.pop(identity, None)
+                    ticket.cancelled = True
+                    return {"id": identity, "status": "closed"}
+                if request != {}:
+                    raise MessageError("order_values")
+                if identity in self.opening:
+                    return {"id": identity, "status": "queued", "position": 1}
+                ticket.last_contact = self.clock()
+                if next(iter(self.waiting)) != identity or len(self._active()) + len(self.opening) >= self.slots:
+                    return self._queued(identity)
+                self.opening[identity] = self.waiting.pop(identity)
+        if ticket is not None:
+            return self._open(identity, ticket)
+        return self.get(identity, owner).step(request)
+
+    def get(self, identity, owner=None):
         with self.lock:
             battle = self.battles.get(identity)
-        if battle is None or battle.status == "closed":
+        if battle is None or battle.owner != owner or battle.status == "closed":
             raise MessageError("live_missing")
         return battle
 
     def drive(self):
-        while not self.stopped.wait(UPDATE_SECONDS):
-            self.update()
+        # A slow native step in one village must not freeze the other battle clocks.
+        pending = {}
+        with ThreadPoolExecutor(max_workers=self.slots, thread_name_prefix="live-clock") as clocks:
+            while not self.stopped.wait(UPDATE_SECONDS):
+                pending = {key: task for key, task in pending.items() if not task.done()}
+                for battle in self.sweep():
+                    if battle.id not in pending:
+                        pending[battle.id] = clocks.submit(self.advance, battle)
 
-    def update(self):
+    def sweep(self):
         with self.lock:
-            battles = list(self.battles.values())
-        expired = []
-        kept = 0
-        for battle in reversed(battles):
-            with battle.lock:
-                now = self.clock()
-                lifetime = PAUSED_IDLE_SECONDS if battle.status == "paused" else ACTIVE_IDLE_SECONDS
+            self._expire_waiters()
+            now = self.clock()
+            kept = 0
+            for battle in reversed(list(self.battles.values())):
                 if battle.status == "finished":
                     kept += 1
                     if kept > MAX_RECORDINGS or now - battle.finished_at > RECORDING_SECONDS:
-                        expired.append(battle.id)
-                elif battle.status == "closed" or now - battle.last_contact > lifetime:
-                    battle.close()
-                    expired.append(battle.id)
-                else:
-                    try:
-                        battle.advance(now)
-                    except Exception:
-                        logging.exception("The resident interactive session failed")
-                        battle.close()
-                        expired.append(battle.id)
-        if expired:
-            with self.lock:
-                for identity in expired:
-                    self.battles.pop(identity, None)
+                        del self.battles[battle.id]
+                elif battle.status == "closed":
+                    del self.battles[battle.id]
+            return self._active()
+
+    def advance(self, battle):
+        with battle.lock:
+            if battle.status not in ACTIVE_STATES:
+                return
+            now = self.clock()
+            lifetime = PAUSED_IDLE_SECONDS if battle.status == "paused" else ACTIVE_IDLE_SECONDS
+            if now - battle.last_contact > lifetime:
+                battle.close()
+                return
+            try:
+                battle.advance(now)
+            except Exception:
+                logging.exception("The resident interactive session failed")
+                battle.close()
 
     def close(self):
         self.stopped.set()
         with self.lock:
             battles = list(self.battles.values())
             self.battles.clear()
+            self.waiting.clear()
         for battle in battles:
             with battle.lock:
                 battle.close()

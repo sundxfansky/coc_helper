@@ -1,11 +1,12 @@
 import {api, t} from "./i18n.js";
+import {guestKey} from "./guest.js";
 import {exportProject, FORMAT, readProject} from "./village-model.js";
 import {matchPhoto} from "./village-art.js";
 import {photoGrid, photoPlacements} from "./village-depth.js";
 
 const limit = 2 * 1024 * 1024;
-const prefix = "playground:open-layout:";
-const onlinePrefix = "playground:online-layout:";
+const prefix = guestKey("playground:open-layout:");
+const onlinePrefix = guestKey("playground:online-layout:");
 
 function sourceUrl(mode, endpoint, {layoutId, key}) {
   if (mode === "upstream") {

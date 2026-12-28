@@ -80,9 +80,11 @@ def install_runtime(source, volume, *, pinned=False):
 def health():
     with urlopen("http://127.0.0.1:8795/health", timeout=10) as response:
         info = json.load(response)
+    slots = info.get("liveSlots", 1)
     require(info.get("build") == 190032019 and info.get("version") == "19.32.18"
             and info.get("engine") == "libg" and info.get("live") is True
-            and info.get("workers") == 2 and info.get("runtime") == "docker",
+            and type(slots) is int and 1 <= slots <= 8
+            and info.get("workers") == slots + 1 and info.get("runtime") == "docker",
             "Wrong or incomplete native viewer")
 
 

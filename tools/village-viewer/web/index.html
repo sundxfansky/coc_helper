@@ -273,6 +273,11 @@
         </select>
       </header>
       <div class="inference-setup">
+        <details id="guest-replays" class="inference-disclosure" hidden>
+          <summary>{{guest_replays}}</summary>
+          <p class="field-hint" id="guest-replay-status" role="status"></p>
+          <ol id="guest-replay-list"></ol>
+        </details>
         <div class="replay-file-controls">
           <input type="file" id="replay-file" accept=".json,application/json" hidden>
           <button type="button" class="panel-toggle" id="close-replay-file" aria-label="{{close_replay_file}}" title="{{close_replay_file}}" hidden>
@@ -524,6 +529,12 @@
       </section>
     </aside>
   </main>
+  <dialog id="live-queue" aria-labelledby="queue-title" aria-describedby="queue-position queue-hint">
+    <h2 id="queue-title">{{live_queue_title}}</h2>
+    <p id="queue-position" role="status"></p>
+    <p id="queue-hint">{{live_queue_hint}}</p>
+    <button type="button" class="panel-toggle" id="queue-cancel" autofocus>{{live_queue_cancel}}</button>
+  </dialog>
   <dialog id="photo-dialog" aria-labelledby="photo-title">
     <header><h2 id="photo-title">{{photo_start}}</h2><button class="panel-toggle" id="photo-close">{{ve_close}}</button></header>
     <p id="photo-hint">{{photo_hint}}</p>

@@ -1,11 +1,12 @@
 import {districtTerrain} from "./village-terrain.js";
+import {guestKey} from "./guest.js";
 
 // Coordinates are always measured from the first buildable tile, not the deployment rim.
 export const FORMAT = "clash-playground-village";
 export const KINDS = globalThis.document?.documentElement?.hasAttribute?.("data-mac") ? ["home"] : ["home", "builder", "capital"];
-export const TRANSFER = "playground:editor:transfer";
-export const EDITOR_DRAFT = "playground:editor:draft:";
-export const SAVE_PREFIX = "playground:editor:save:";
+export const TRANSFER = guestKey("playground:editor:transfer");
+export const EDITOR_DRAFT = guestKey("playground:editor:draft:");
+export const SAVE_PREFIX = guestKey("playground:editor:save:");
 
 export function saveProject(doc, {id = crypto.randomUUID(), index = 0, overview = false} = {}) {
   localStorage.setItem(SAVE_PREFIX+id, JSON.stringify({doc,index,overview,time:Date.now()}));

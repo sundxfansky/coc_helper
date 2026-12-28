@@ -18,6 +18,13 @@ def forwarded_request(headers):
     return not origins or origins == ["http://" + hosts[0]]
 
 
+def live_capacity():
+    value = os.environ.get("COCHELPER_LIVE_SLOTS", "2")
+    if not re.fullmatch("[1-8]", value):
+        raise ValueError("COCHELPER_LIVE_SLOTS must be an integer from 1 to 8")
+    return int(value)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8795)
@@ -44,8 +51,9 @@ def main():
             cmd, info = prepare_worker(in_container=True)
         address = "0.0.0.0" if args.container else "127.0.0.1"
         viewer = ForwardedViewer if args.container else serve.Viewer
+        slots = live_capacity() if args.container else 1
         server = resources.enter_context(
-            serve.ViewerServer((address, args.port), viewer)
+            serve.ViewerServer((address, args.port), viewer, live_slots=slots)
         )
         server.layouts = serve.BundledLayouts()
         art = serve.DERIVED / "village-viewer/apk-190032019"
@@ -68,9 +76,13 @@ def main():
         server.army_library = serve.CompositionLibrary(
             serve.DERIVED / "village-viewer/compositions-190032019", server.sprites
         )
-        if not args.container:
+        if args.container:
+            from guest_sessions import GuestSessions
+            server.guests = GuestSessions(server.army_library)
+        else:
             cmd, info = prepare_worker(allow_portable=True)
-        server.replay = resources.enter_context(serve.ReplayPool(2, worker_command=cmd))
+        # Even at live capacity, planned attacks and recording playback can proceed.
+        server.replay = resources.enter_context(serve.ReplayPool(slots + 1, worker_command=cmd))
         resources.callback(server.live_battles.close)
         doc = json.loads(REFERENCE.read_bytes())
         score = checked(server.replay.run(doc), doc)
@@ -84,7 +96,7 @@ def main():
             "version": "19.32.18",
             "engine": "libg",
             "live": True,
-            "workers": 2,
+            "workers": slots + 1,
         }
         if args.container:
             server.native_info["runtime"] = "docker"

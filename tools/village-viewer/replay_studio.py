@@ -143,13 +143,14 @@ def dispatch(viewer, req):
     if op == "open":
         items = store.get(scope, req["link"], link=True)
         return {"keys": [store.put(scope, item) for item in items]}
-    if op == "import" and scope is None:
+    allow_files = scope is None or bool(getattr(server, "guests", None))
+    if op == "import" and allow_files:
         doc, expected = recording_input(req["recording"])
         if len(doc["cmd"]) > 1024 or len(json.dumps(doc)) > 512_000:
             raise invalid()
     else:
         doc, expected = store.get(scope, req.get("key"))
-        if op == "download" and scope is None:
+        if op == "download" and allow_files:
             return dict(format=FORMAT, build=BUILD, version=1, document=doc, result=expected)
         if op not in ("read", "add", "delete", "cut", "move", "repair", "continue"):
             raise invalid()

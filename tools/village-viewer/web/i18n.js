@@ -1,3 +1,5 @@
+import {guest} from "./guest.js";
+
 export const language = document.documentElement.lang;
 const messages = JSON.parse(document.getElementById("locale-strings").textContent);
 
@@ -12,5 +14,7 @@ export function api(path, options = {}) {
   // and validation messages in the same locale as the rendered page.
   const url = new URL(path, location.origin);
   url.searchParams.set("lang", language);
-  return fetch(url, { ...options, headers: { ...options.headers, "Accept-Language": language } });
+  const headers = { ...options.headers, "Accept-Language": language };
+  if (guest && url.origin === location.origin) headers["X-COCHelper-Guest"] = guest;
+  return fetch(url, { ...options, headers });
 }

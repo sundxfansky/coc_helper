@@ -1,5 +1,6 @@
 import {drawAim,installDisplayMenu,nearestTile} from "./battle-ui.js";
 import { api, locale, t } from "./i18n.js";
+import {guestKey} from "./guest.js";
 import {label as buildingLabel} from "./village-labels.js";
 import {handleDrawerKey, setupVillagePicker} from "./mode-nav.js";
 import {message} from "./preparation.js";
@@ -2335,7 +2336,7 @@ function updateSource(layout) {
   byId("mode-villages").href = editor.href;
   // Offer a copy without writing over an editor draft.
   if (!scene.recorded && !document.documentElement.hasAttribute("data-replay-stage")) {
-    try { sessionStorage.setItem("playground.lastHome", JSON.stringify(currentProject())); } catch {}
+    try { sessionStorage.setItem(guestKey("playground.lastHome"), JSON.stringify(currentProject())); } catch {}
   }
   const army = new URL(byId("edit-army").href);
   if (layout.savedId && !layout.fromEditor) army.searchParams.set("saved", layout.savedId);

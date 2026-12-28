@@ -9,6 +9,8 @@ import { closeRecordingVillage, compactPanels, flagBlocked, setBattlePhase, getR
 import { portraitKey, withActorVisuals } from "./battle-actors.js";
 import { motionEvents, recallGuard } from "./battle-actions.js";
 import { api, language, locale, t } from "./i18n.js";
+import {guest, guestKey} from "./guest.js";
+import {recentReplays} from "./guest-replays.js";
 import { getDefenseProfile } from "./defense-profile.js";
 import { liveActorMotion, liveBattle, liveProjectileMotion } from "./live-mode.js";
 import { beamKey, replayPlayback } from "./replay-playback.js";
@@ -113,12 +115,12 @@ const troopProgressionHall = document.getElementById("troop-progression-hall");
 const troopProgressionRange = document.getElementById("troop-progression");
 const troopProgressionValue = document.getElementById("troop-progression-value");
 const troopProgressionError = document.getElementById("troop-progression-error");
-const troopProgressionKey = "clash-playground-army-progression";
+const troopProgressionKey = guestKey("clash-playground-army-progression");
 let troopPreview;
 let troopPreviewRequest;
 let troopPreviewTimer;
 const modifiers = new Map();
-const modifierKey = "atelier-village-battle-modifier";
+const modifierKey = guestKey("atelier-village-battle-modifier");
 const compositions = new Map();
 const savedArmies = new Map();
 const editArmy = document.getElementById("edit-army");
@@ -139,7 +141,7 @@ const customSpeed = rateControls.querySelector("[data-speed=custom]");
 const customEntry = document.getElementById("live-custom-entry");
 const rateInput = document.getElementById("live-speed-value");
 const rateError = document.getElementById("live-rate-error");
-const liveSpeedKey = "clash-playground-live-speed";
+const liveSpeedKey = guestKey("clash-playground-live-speed");
 const displayedMultiplier = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
 const scientificMultiplier = new Intl.NumberFormat(locale, { notation: "scientific", maximumFractionDigits: 2 });
 const speedPresets = [1, 2, 4];
@@ -184,7 +186,25 @@ const liveActors = liveActorMotion(rows => setReplayActors(rows, liveActorStyle)
   tick => setBattleClock(tick, liveEffects.checked && liveState?.status !== "finished"), animatingBattle);
 const liveProjectiles = liveProjectileMotion(setReplayProjectiles);
 const liveBeams = liveProjectileMotion(setReplayBeams, { trails: false, key: beamKey });
-const battle = liveBattle(receiveLiveState, reportLiveError);
+const queue = document.getElementById("live-queue");
+const recent = recentReplays(file => {
+  if (openReplayFile.disabled) return;
+  updateDisplaySettings();
+  void playReplayFile(file);
+});
+const battle = liveBattle(receiveLiveState, reportLiveError, position => {
+  document.getElementById("queue-position").textContent = t("live_queue_position", {position});
+  if (!queue.open) queue.showModal();
+});
+
+function leaveQueue(event) {
+  event.preventDefault();
+  resetLive();
+  showIdleStatus();
+  launch.focus({preventScroll:true});
+}
+document.getElementById("queue-cancel").addEventListener("click", leaveQueue);
+queue.addEventListener("cancel", leaveQueue);
 const specialOrders = { hero: "hero_ability", siege: "siege_release" };
 const field = nativeViewer ? battleField({
   pause:live.pause, finish:live.finish, panel:toggle, army:selector, refresh:updateLaunch
@@ -542,6 +562,7 @@ function updateLaunch() {
   armySection.hidden = reviewing || showingReserve;
   battleSettings.hidden = locked || reviewing;
   openReplayFile.disabled = !villageReady || !engineReady || locked || Boolean(activeReplay);
+  recent?.enable(!openReplayFile.disabled && !reviewing);
   closeReplayFile.hidden = replayFileName.hidden = !reviewing;
   replayFileName.textContent = importedReplay?.name ?? "";
   replayFileName.title = replayFileName.textContent;
@@ -989,6 +1010,7 @@ battleInfo.addEventListener("click", () => {
 });
 
 function receiveLiveState(next, cause) {
+  if (queue.open) queue.close();
   const previousStatus = liveState?.status;
   liveState = next;
   liveStarting = false;
@@ -1008,6 +1030,7 @@ function receiveLiveState(next, cause) {
   if (next.recordingAvailable && previousStatus !== "finished")
     studio?.remember(next, replayTitle());
   if (next.recordingAvailable) live.download.href = `/api/live/${encodeURIComponent(next.id)}/recording?lang=${language}`;
+  if (next.recordingAvailable && previousStatus !== "finished") void recent?.save({liveId:next.id});
   if (!liveCanDeploy()) showLiveHint("");
   drawLiveState(next);
   updateLiveSelection(cause === "command" || previousStatus !== next.status);
@@ -1038,6 +1061,7 @@ function reportLiveError(error, { poll, lost, starting }) {
 }
 
 function resetLive() {
+  if (queue.open) queue.close();
   battle.close();
   liveState = null;
   liveStarting = false;
@@ -1661,6 +1685,7 @@ async function requestReplay(path, payload, file) {
     const replay = await response.json();
     if (activeReplay !== controller) return;
     if (!response.ok) throw new Error(replay.error);
+    if (replay.recording && path === "/api/inference") void recent?.save({recording:replay.recording});
     if (scoreOnly) {
       replay.frames = [];
       replay.visualization.layers = replay.visualization.layers.filter(layer => layer !== "destruction");
@@ -1728,7 +1753,7 @@ launch.addEventListener("click", () => {
   const attack = attackInput();
   if (!engineReady || !attack) return;
   if (mode.value === "live") void startLiveAttack(attack);
-  else if (orders.length) void requestReplay("/api/inference", { ...attack, orders });
+  else if (orders.length) void requestReplay("/api/inference", { ...attack, orders, recording:guest ? true : undefined });
 });
 live.siege.addEventListener("change", () => {
   showComposition(false);

@@ -4,6 +4,11 @@ import {installLandscapes, selectLandscape} from "./landscapes.js";
 const key = "playground.appearance.v1";
 const smallScreen = matchMedia("(max-width: 900px)");
 const root = document.documentElement;
+if (root.dataset.guest) {
+  document.getElementById("guest-settings").hidden = false;
+  document.getElementById("guest-name").textContent = t("guest_name", {id:root.dataset.guest.slice(0, 8)});
+  document.getElementById("guest-id").textContent = root.dataset.guest;
+}
 const nativeHome = root.dataset.nativeBuild === "190032019";
 const deploymentPage = nativeHome && Boolean(document.getElementById("viewport"));
 const defaults = {theme:"dark", background:"auto", dim:20, grid:!nativeHome, motion:false,
