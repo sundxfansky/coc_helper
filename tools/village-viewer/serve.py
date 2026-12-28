@@ -758,6 +758,7 @@ class Viewer(BaseHTTPRequestHandler):
             "/village-depth.js": ("village-depth.js", "text/javascript; charset=utf-8"),
             "/defense-profile.js": ("defense-profile.js", "text/javascript; charset=utf-8"),
             "/inference.js": ("inference.js", "text/javascript; charset=utf-8"),
+            "/deployment-roster.js": ("deployment-roster.js", "text/javascript; charset=utf-8"),
             "/live-mode.js": ("live-mode.js", "text/javascript; charset=utf-8"),
             "/replay-playback.js": ("replay-playback.js", "text/javascript; charset=utf-8"),
             "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
@@ -839,7 +840,7 @@ class Viewer(BaseHTTPRequestHandler):
                         }
                     self.json(response)
                 else:
-                    self.json(import_army_link(req.get("url")))
+                    self.json(import_army_link(req.get("url"), self.server.army_library))
                 return
             if route == "/api/inference":
                 self.run_inference(req)
@@ -968,7 +969,8 @@ class Viewer(BaseHTTPRequestHandler):
         village, scene, defense = self.replay_scene(req)
         library = self.server.army_library
         composition, army_town_hall = self.attack_composition(req)
-        live_orders = LiveOrders(composition, library, req.get("siege"), equipment_town_hall=army_town_hall or req["th"])
+        live_orders = LiveOrders(composition, library, req.get("siege"), castle=True,
+                                 equipment_town_hall=army_town_hall or req["th"])
         document, _, _, placed = build_replay(village, scene, composition, defense=defense, library=library,
                                                battle_modifier=req.get("battleModifier"), live_orders=live_orders,
                                                army_town_hall=army_town_hall)

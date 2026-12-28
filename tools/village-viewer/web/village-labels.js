@@ -168,6 +168,17 @@ export function itemLabel(key, lang) {
   return englishName(key);
 }
 
+// At most two characters fit in a deployment card slot without artwork.
+const shortEquipment = {
+  "Action Figure":"玩偶", "Archer Puppet":"弓手", "Barbarian Puppet":"蛮兵", "Dark Crown":"王冠",
+  "Dark Orb":"法球", "Draconic Counter":"反击", "Fire Heart":"焰心", "Giant Arrow":"巨箭",
+  "Giant Gauntlet":"手套", "Heroic Torch":"火炬", "Magic Mirror":"魔镜", "Rocket Backpack":"背包",
+  "Rocket Spear":"长矛", "Spiky Ball":"刺球",
+};
+export function equipmentLabel(key, lang) {
+  return lang === "zh-CN" && Object.hasOwn(shortEquipment, key) ? shortEquipment[key] : itemLabel(key, lang);
+}
+
 // Older imported army lists include a French hall prefix and a source in
 // parentheses. Translate those display labels only, leaving save keys intact.
 export function armyLabel(name,lang) {

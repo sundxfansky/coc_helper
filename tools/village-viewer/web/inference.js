@@ -1,5 +1,6 @@
 import {markerLabel} from "./village-depth.js";
-import {armyLabel,itemLabel} from "./village-labels.js";
+import {CASTLE_DATA, deploymentRoster, plannedRemaining} from "./deployment-roster.js";
+import {armyLabel,equipmentLabel,itemLabel} from "./village-labels.js";
 import {readDisplay, saveDisplay, toggleTroopBar} from "./settings.js";
 import {battleField,bottomTroops,showBattleScore,troopBar} from "./battle-ui.js";
 import { closeRecordingVillage, compactPanels, flagBlocked, setBattlePhase, getReplayInput, initialVillage, loadSpriteImage, preloadReplayPortraits, primeReplayClips, refreshReplayActors, setDeploymentMode, setDeploymentPlan,
@@ -239,13 +240,7 @@ try {
 
 function currentTroops() {
   const composition = troopPreview?.composition ?? compositions.get(selector.value);
-  if (composition?.format_version !== 2) return (composition?.units ?? []).map(unit => ({
-    ...unit, level: troopPreview?.displayLevels?.[unit.source_id] ?? unit.level, kind: "troop"
-  }));
-  return [["units", "troop"], ["heroes", "hero"], ["spells", "spell"], ["sieges", "siege"]]
-    .flatMap(([group, kind]) => composition[group].map(unit => ({
-      source_id: unit.id, level: unit.level, count: unit.count ?? 1, kind
-    })));
+  return deploymentRoster(composition, troopPreview?.displayLevels);
 }
 
 // The local library uses HDV/TH prefixes. Custom names have no inferred level.
@@ -288,12 +283,12 @@ function showSavedArmy() {
 }
 
 function troopName(source) {
+  if (source === CASTLE_DATA) return t("army_reinforcements");
   return itemLabel(armyItems[source]?.name ?? troopNames[source] ?? t("troop_name", { id: source }), language);
 }
 
 function remainingTroops(unit) {
-  if (unit.kind === "siege" && orders.some(order => order.kind === "siege")) return 0;
-  return unit.count - orders.reduce((used, order) => used + (order.source_id === unit.source_id ? order.count ?? 0 : 0), 0);
+  return plannedRemaining(unit, orders);
 }
 
 function showStatus(text, error = false) {
@@ -737,7 +732,8 @@ function portraitAtLevel(levels, requested) {
 }
 
 function portraitFor(unit) {
-  const source = unit.kind === "recall" ? RECALL_SPELL : unit.source_id;
+  const source = unit.kind === "recall" ? RECALL_SPELL :
+    unit.troops?.length === 1 ? unit.troops[0].id : unit.source_id;
   return portraitAtLevel(armyItems[source]?.images ?? troopSprites[source], unit.level);
 }
 
@@ -759,15 +755,14 @@ function loadoutIcons(hero) {
     const badge = document.createElement("span");
     badge.className = "unit-loadout-item";
     badge.dataset.kind = kind;
-    badge.dataset.label = `${itemLabel(item?.name ?? id, language)} · ${t("short_level", { level })}`;
+    const key = item?.name ?? id;
+    const name = itemLabel(key, language);
+    const group = kind === "pet" ? t("army_pet") : t("editor_group_equipment");
+    badge.dataset.label = `${group} · ${name} · ${t("short_level", { level })}`;
+    if (item?.rarity) badge.dataset.rarity = item.rarity;
     const fallback = () => {
-      const namespace = "http://www.w3.org/2000/svg";
-      const icon = document.createElementNS(namespace, "svg");
-      const use = document.createElementNS(namespace, "use");
-      use.setAttribute("href", `/papicons.svg#attack-${kind}`);
-      icon.setAttribute("viewBox", "0 0 24 24");
-      icon.append(use);
-      badge.replaceChildren(icon);
+      // Some installed builds have no equipment sprites. Distinguish both slots.
+      badge.textContent = markerLabel(kind === "pet" ? name : equipmentLabel(key, language)).slice(0, 2);
     };
     if (sprite) {
       const image = document.createElement("img");
@@ -817,7 +812,8 @@ function updateUnitCards() {
     if (!unit) continue;
     const remaining = interactive ? liveState ? liveCount(unit) : unit.count : remainingTroops(unit);
     const count = card.querySelector(".unit-count");
-    const text = strip || remaining === unit.count ? `×${remaining.toLocaleString(locale)}` : `${remaining}/${unit.count}`;
+    const shown = remaining * (unit.passengers ?? 1);
+    const text = strip || remaining === unit.count ? `×${shown.toLocaleString(locale)}` : `${shown}/${unit.passengers ?? unit.count}`;
     if (count.textContent !== text) count.textContent = text;
     const special = interactive && liveSpecial(unit);
     const ready = strip && special && liveState.status === "running";
@@ -858,7 +854,7 @@ function liveCount(unit) {
   return liveInventory.get(`${unit.kind}:${unit.source_id}`) ?? 0;
 }
 
-const deckOrder = ["troop", "siege", "hero", "spell", "recall"];
+const deckOrder = ["troop", "siege", "castle", "hero", "spell", "recall"];
 const byKind = (a, b) => deckOrder.indexOf(a) - deckOrder.indexOf(b);
 
 function deploymentUnits() {
@@ -1082,15 +1078,22 @@ function resetLive() {
 function showComposition(updateSieges = true) {
   if (updateSieges) updateSiegePicker();
   const army = deploymentUnits();
-  const composition = troopPreview?.composition ?? compositions.get(selector.value);
-  const heroes = new Map((composition?.heroes ?? []).map(hero => [hero.id, hero]));
   units.hidden = !army.length;
   units.replaceChildren(...army.map(unit => {
     const row = document.createElement("li");
-    const loadout = unit.kind === "hero" ? loadoutIcons(heroes.get(unit.source_id)) : null;
+    const loadout = loadoutIcons(unit.hero);
     const card = document.createElement("button");
     card.type = "button";
-    if (loadout) card.setAttribute("aria-description", [...loadout.children].map(badge => badge.dataset.label).join(", "));
+    const hints = loadout ? [...loadout.children].map(badge => badge.dataset.label) : [];
+    if (unit.donated) hints.push(t("army_card_stock", {own: unit.stock, donated: unit.donated}));
+    if (unit.kind === "siege") hints.push(t("one_siege_per_battle"));
+    if (unit.troops) {
+      for (const {id, level, count} of unit.troops) {
+        hints.push(`${troopName(id)} ×${count} · ${t("short_level", {level})}`);
+      }
+      hints.push(t("army_castle_drop"));
+    }
+    if (hints.length) card.setAttribute("aria-description", hints.join("\n"));
     buildUnitCard(card, unit, loadout);
     row.append(card);
     return row;
@@ -1102,13 +1105,15 @@ function buildUnitCard(card, unit, loadout) {
   card.className = "unit-card";
   card.dataset.source = unit.source_id;
   card.dataset.kind = unit.kind;
-  if (unit.kind !== "recall") card.dataset.level = unit.level;
+  const showLevel = unit.kind !== "recall" && (unit.kind !== "castle" || unit.troops?.length === 1);
+  if (showLevel) card.dataset.level = unit.level;
   const details = document.createElement("div");
   details.className = "unit-details";
   const name = document.createElement("strong");
-  name.textContent = unit.kind === "recall" ? t("recall_group") : troopName(unit.source_id);
+  name.textContent = unit.kind === "recall" ? t("recall_group") :
+    unit.troops?.length === 1 ? troopName(unit.troops[0].id) : troopName(unit.source_id);
   details.append(name);
-  if (unit.kind !== "recall") {
+  if (showLevel) {
     const level = document.createElement("span");
     level.className = "unit-level";
     level.textContent = t("short_level", { level: unit.level });
@@ -1116,9 +1121,16 @@ function buildUnitCard(card, unit, loadout) {
   }
   const count = document.createElement("span");
   count.className = "unit-count";
-  card.dataset.hint = [name.textContent, details.querySelector(".unit-level")?.textContent,
-    card.getAttribute("aria-description")].filter(Boolean).join(" · ");
+  const title = unit.troops ? t("army_reinforcements") :
+    [name.textContent, details.querySelector(".unit-level")?.textContent].filter(Boolean).join(" · ");
+  card.dataset.hint = [title, card.getAttribute("aria-description")].filter(Boolean).join("\n");
   card.append(unitPortrait(unit, loadout), details, count);
+  if (unit.donated || unit.kind === "castle") {
+    const badge = document.createElement("span");
+    badge.className = "unit-donation";
+    badge.textContent = unit.donated ? t("army_donated_count", {count: unit.donated}) : t("army_castle_badge");
+    card.append(badge);
+  }
   if (nativeViewer && specialOrders[unit.kind] && card.tagName === "BUTTON") {
     card.dataset.description = card.dataset.hint;
     const health = document.createElement("progress");
@@ -2087,10 +2099,10 @@ document.getElementById("army-link-form").addEventListener("submit", async event
     if (request !== importRequest) return;
     if (!response.ok) throw new Error(army.error);
     manualArmy = true;
-    selector.value = addComposition(t("army_from_link", { troop: army.lead }), army.composition);
+    selector.value = addComposition(t("army_from_link", { troop: itemLabel(army.lead, language) }), army.composition);
     syncArmyFilter();
     armyLink.value = "";
-    showMessage(t(army.hasExtras ? "army_link_imported_extras" : "army_link_imported"));
+    showMessage(t("army_link_imported"));
     resetPlan();
   } catch (error) {
     if (request === importRequest) showMessage(error.message || t("army_link_invalid"), true);

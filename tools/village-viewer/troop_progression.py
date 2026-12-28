@@ -224,6 +224,10 @@ def apply_army_progression(composition, settings, library, default_town_hall=Non
     for siege in army["sieges"]:
         if sum(groups["units"][unit["id"]]["space"] * unit["count"] for unit in siege.get("garrison", [])) > capacity:
             raise MessageError("editor_garrison_capacity", capacity=capacity)
+    if castle := army.get("castle"):
+        library.check_castle_spells(castle["spells"], town_hall)
+        if sum(groups["units"][unit["id"]]["space"] * unit["count"] for unit in castle["units"]) > capacity:
+            raise MessageError("editor_garrison_capacity", capacity=capacity)
 
     positions = upgrade_positions(paths, method, percent, seed)
     for key, row in rows.items():

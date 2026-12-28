@@ -1,5 +1,5 @@
 // Run with the native 19.32.18 launcher on 8795. Each case uses a fresh
-// Chrome profile and the built-in practice army. Nothing is saved.
+// Chrome profile. No saved army is created.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const base = 'http://127.0.0.1:' + (process.env.COCHELPER_TEST_PORT || '8795');
@@ -44,6 +44,66 @@ async function points(page) {
     if (await board.getAttribute('data-cursor') === 'target') return {edge:{x,y}, center};
   }
   assert.fail('No deployment tile visible');
+}
+
+async function copyArmy(page) {
+  const code = 'h0p8e8_14-2p7e24_19-1p3e39_48-7p4e52_60' +
+    'i4x58-2x188d2x98u8x147-2x109-1x97-2x188s5x98-1x120';
+  const link = 'https://link.clashofclans.com/cn?action=CopyArmy&army=';
+  const deck = page.locator('.deployment-strip ' + list);
+  const heroes = deck.locator('button[data-kind=hero]');
+  const castle = deck.locator('button[data-kind=castle]');
+  const siege = deck.locator('button[data-kind=siege]');
+  await page.locator('.army-import-options summary').click();
+  const submit = async army => {
+    await page.locator('#army-link').fill(link + army);
+    await page.locator('#import-army-link').click();
+    await page.waitForFunction(() => document.getElementById('army-link').value === '');
+  };
+  await submit(code);
+  assert.equal(await deck.locator('button').count(), 11);
+  assert.deepEqual(await heroes.evaluateAll(items => items.map(c => c.dataset.source)),
+    ['Barbarian King', 'Grand Warden', 'Archer Queen', 'Dragon Duke']);
+  assert.equal(await heroes.locator('[data-kind=equipment]:visible').count(), 8);
+  assert.equal(await heroes.locator('[data-kind=pet]:visible').count(), 4);
+  const original = page.viewportSize();
+  await page.setViewportSize({width:320, height:568});
+  await page.evaluate(() => document.fonts.ready);
+  assert.ok(await deck.locator('.unit-loadout-item, .unit-donation').evaluateAll(items =>
+    items.length === 15 && items.every(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)));
+  await page.setViewportSize(original);
+  await heroes.first().hover();
+  await page.locator('#troop-hint').filter({hasText:/地震战靴[\s\S]*尖刺球[\s\S]*挖挖/}).waitFor();
+  assert.equal(await siege.count(), 1);
+  assert.equal(await castle.locator('.unit-count').innerText(), '×4');
+  assert.match(await castle.getAttribute('aria-description'), /戈仑冰人/);
+  const revive = deck.locator('button[data-source="26000098"]');
+  assert.equal(await revive.locator('.unit-count').innerText(), '×7');
+  assert.equal(await revive.locator('.unit-donation').innerText(), '援×2');
+  await submit('u3x0');
+  assert.equal(await deck.locator('button').count(), 1);
+  assert.equal(await heroes.count(), 0);
+  await submit(code);
+  await page.locator('#inference-mode-live').click();
+  await page.locator('#run-inference').click();
+  await page.locator('#battle-field').waitFor();
+  await castle.click();
+  const {edge, center} = await points(page);
+  await page.mouse.click(center.x, center.y);
+  await page.locator('#field-hint.is-error').waitFor();
+  assert.equal(await castle.locator('.unit-count').innerText(), '×4');
+  const passengers = page.waitForResponse(async response => {
+    if (!new URL(response.url()).pathname.endsWith('/step') || !response.ok()) return false;
+    const {actors, actorVisuals} = await response.json();
+    return actors?.filter((row, i) => row[1] === 4000058 && actorVisuals?.[i][1] === 0).length === 4;
+  });
+  await page.mouse.click(edge.x, edge.y);
+  await passengers;
+  assert.equal(await castle.isDisabled(), true);
+  assert.equal(await siege.isDisabled(), true);
+  await page.locator('#field-finish').click();
+  await page.locator('#live-battle[data-phase=finished]').waitFor({state:'attached'});
+  console.log('CopyArmy hero kits, spells, castle stock, re-import and first deployment passed');
 }
 
 async function desktop(page) {
@@ -251,7 +311,10 @@ async function main() {
       await page.locator(first).waitFor();
       try {
         if (touch) await mobile(page);
-        else await desktop(page);
+        else {
+          await desktop(page);
+          await copyArmy(page);
+        }
         assert.deepEqual(errors, []);
       } finally {
         // A failed gesture must not leave the worker busy for the next run.

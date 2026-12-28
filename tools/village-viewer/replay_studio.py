@@ -6,7 +6,7 @@ from copy import deepcopy
 from threading import Lock
 from time import monotonic
 
-from attack_plan import (HERO_ABILITY, PLACE_ATTACKER, PLACE_HERO, SIEGE_RELEASE, TILE_UNITS,
+from attack_plan import (CASTLE_PORTAL, HERO_ABILITY, PLACE_ATTACKER, PLACE_HERO, SIEGE_RELEASE, TILE_UNITS,
                          deployable, native_order)
 from local_replay import BUILD
 from localization import MessageError
@@ -101,7 +101,7 @@ def edit(doc, request, scene, library):
                 if "x" not in c:
                     raise invalid()
                 x, y = (integer(request[axis], 0, 49) for axis in ("x", "y"))
-                if changed["ct"] in (PLACE_HERO, PLACE_ATTACKER) and not deployable(scene, x, y):
+                if changed["ct"] in (PLACE_HERO, PLACE_ATTACKER, CASTLE_PORTAL) and not deployable(scene, x, y):
                     raise MessageError("studio_blocked")
                 c.update(x=int((x+.5)*TILE_UNITS), y=int((y+.5)*TILE_UNITS))
         else:

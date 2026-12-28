@@ -14,7 +14,7 @@ from threading import Event, Lock, Thread
 from time import monotonic, sleep
 
 from armies import MAX_UNITS, read_army
-from attack_plan import (ACTIVATIONS, CASTLE_DATA, DEPLOYMENTS, TICK_MS, castle_troops, native_order,
+from attack_plan import (ACTIVATIONS, CASTLE_DATA, DEPLOYMENTS, TICK_MS, battle_army, castle_troops, native_order,
                          populate_attacker, recall_source)
 from local_replay import ReplayUnavailable, full_snapshots
 from localization import MessageError
@@ -25,6 +25,7 @@ from battle_signals import BattleSignals
 UPDATE_SECONDS = .08
 PREPARATION_SECONDS = 30
 MIN_LIVE_SPEED = .25
+CASTLE_SPAWN_TICKS = 8
 ACTIVE_IDLE_SECONDS = 60
 PAUSED_IDLE_SECONDS = 300
 ACTIVE_STATES = ("preparing", "running", "paused")
@@ -57,6 +58,8 @@ class LiveOrders:
         self.siege = None
         if self.library:
             self.army = library.normalize(composition)
+            if castle:
+                self.army = battle_army(self.army)
             sieges = self.army["sieges"]
             if siege_id is None:
                 self.siege = next(iter(sieges), None)
@@ -106,6 +109,11 @@ class LiveOrders:
 
     def consume(self, kind, source):
         self.remaining[kind, source] -= 1
+        # Deploy the garrison either directly or by siege, never twice.
+        if kind == "castle" and self.siege:
+            self.remaining["siege", self.siege["id"]] = 0
+        elif kind == "siege" and ("castle", CASTLE_DATA) in self.inventory:
+            self.remaining["castle", CASTLE_DATA] = 0
         if kind == "hero":
             self.remaining["hero_ability", source] = 1
         elif kind == "siege":
@@ -277,6 +285,16 @@ class LiveBattle:
             self.since = now
         self.speed = speed
 
+    def castle_spawned(self, native):
+        # The bridge has no inventory receipt for a castle drop. Check for a
+        # newly spawned member of this garrison, excluding pre-existing actors.
+        previous = {row[0] for row in self.actors}
+        troops = {row["id"] for row in self.document["attacker"]["alliance_units"]}
+        actors = native["actorFrame"][1]
+        visuals = native.get("actorVisualFrame")
+        return any(row[0] not in previous and row[1] in troops and (not visuals or visuals[1][i][1] == 0)
+                   for i, row in enumerate(actors))
+
     def command(self, action, now):
         preparing = self.status == "preparing"
         if not preparing and self.status != "running":
@@ -303,6 +321,15 @@ class LiveBattle:
             sleep(delay)
         native = self.step_native(self.tick + 1, [command])
         applied, = native.get("commandApplied", [None])
+        if event["kind"] == "castle" and applied is None:
+            # The portal appears before the first passenger. Allow that first
+            # spawn to arrive on the battle clock before resetting a first drop.
+            target = min(self.tick + CASTLE_SPAWN_TICKS, self.end_tick)
+            if not self.castle_spawned(native) and not native["contextFinished"] and target > native["finalTick"]:
+                due = since + (target * TICK_MS / 1000 - self.elapsed) / self.speed
+                sleep(max(0, due - self.clock()))
+                native = self.step_native(target)
+            applied = self.castle_spawned(native)
         status = "queued" if applied is None else "applied" if applied else "rejected"
         receipt = {**event, "source_id": event["sourceId"], "status": status}
         if preparing and applied is not True:

@@ -320,16 +320,18 @@ def normalize(document, groups, garrison_capacity):
             siege["garrison"] = garrison
     castle = document.get("castle")
     if castle is not None:
-        # Clan castle without a siege machine, and castle spells: {"units": [...], "spells": [...]}, each row
-        # {"id", "level", "count"} like the camp. Optional: a document without it is normalized as before.
-        if not isinstance(castle, dict) or set(castle) - {"units", "spells"}:
+        # Keep donated stock separate from trained units until a battle is prepared.
+        if not isinstance(castle, dict) or set(castle) - {"units", "spells", "sieges"}:
             raise MessageError("editor_invalid_selection")
         units = selection(castle.get("units", []), groups["units"], counted=True)
         spells = selection(castle.get("spells", []), groups["spells"], counted=True)
+        sieges = selection(castle.get("sieges", []), groups["sieges"], counted=True)
         if sum(groups["units"][row["id"]]["space"] * row["count"] for row in units) > garrison_capacity:
             raise MessageError("editor_garrison_capacity", capacity=garrison_capacity)
-        if units or spells:
+        if units or spells or sieges:
             normalized["castle"] = {"units": units, "spells": spells}
+            if sieges:
+                normalized["castle"]["sieges"] = sieges
     if not any(normalized[group] for group in (*COUNTED_GROUPS, "heroes")):
         raise MessageError("editor_empty_army")
     return normalized
@@ -385,8 +387,16 @@ class CompositionLibrary:
             for group, rows in self.groups.items()
         }}
 
+    def check_castle_spells(self, spells, town_hall=None):
+        capacity = self.castle_spell_limit(town_hall)
+        if sum(self.groups["spells"][row["id"]]["space"] * row["count"] for row in spells) > capacity:
+            raise MessageError("army_castle_spell_capacity", capacity=capacity)
+
     def normalize(self, document):
-        return normalize(document, self.groups, self.garrison_capacity)
+        army = normalize(document, self.groups, self.garrison_capacity)
+        if "castle" in army:
+            self.check_castle_spells(army["castle"]["spells"])
+        return army
 
     def describe(self, record, village="home"):
         if village != "home":
