@@ -3,6 +3,7 @@ import { sampledTimeline } from "./replay-playback.js";
 
 const POLL_INTERVAL = 150;
 const PAUSED_INTERVAL = 1000;
+const QUEUE_INTERVAL = 1000;
 const PROJECTILE_BUFFER_MS = 176;
 
 async function post(path, body, options = {}) {
@@ -21,7 +22,7 @@ async function post(path, body, options = {}) {
   return state;
 }
 
-export function liveBattle(onState, onError) {
+export function liveBattle(onState, onError, onQueue = () => {}) {
   let session;
   let generation = 0;
   let timer;
@@ -49,8 +50,21 @@ export function liveBattle(onState, onError) {
     }
   }
 
+  function receive(next, cause) {
+    const admitted = session?.status === "queued" && next.status !== "queued";
+    session = next;
+    if (next.status === "queued") {
+      onQueue(next.position);
+      schedule(QUEUE_INTERVAL);
+      return;
+    }
+    onState(next, admitted ? "start" : cause);
+    schedule();
+  }
+
   function send(body, poll = false) {
     if (!session || session.status === "finished") return Promise.resolve();
+    if (session.status === "queued" && !poll) return Promise.resolve();
     const version = generation;
     const sentHold = heldTile;
     const route = `/api/live/${encodeURIComponent(session.id)}/step`;
@@ -60,15 +74,14 @@ export function liveBattle(onState, onError) {
       try {
         const next = await post(route, body);
         if (version !== generation) return;
-        session = next;
         if ((body.hold && sentHold === heldTile && !next.holding) ||
             next.status === "paused" || next.status === "finished") heldTile = undefined;
-        onState(next, poll ? "poll" : "command");
-        schedule();
+        receive(next, poll ? "poll" : "command");
       } catch (error) {
         if (version !== generation) return;
         if (body.hold && sentHold === heldTile) heldTile = undefined;
-        const lost = error.status === 404 || error.status === 410;
+        const lost = [401, 404, 410].includes(error.status) ||
+          (session?.status === "queued" && Boolean(error.status));
         onError(error, { poll, lost });
         if (lost) close();
         else schedule(1000);
@@ -87,9 +100,7 @@ export function liveBattle(onState, onError) {
           void release(next.id);
           return;
         }
-        session = next;
-        onState(next, "start");
-        schedule();
+        receive(next, "start");
       } catch (error) {
         if (version === generation) onError(error, { starting: true });
       }

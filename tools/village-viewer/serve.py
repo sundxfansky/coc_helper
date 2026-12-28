@@ -614,12 +614,14 @@ class Viewer(BaseHTTPRequestHandler):
     def lang(self):
         return request_language(self.path, self.headers)
 
-    def reply(self, body, content_type, status=200, cache="no-store", *, lang=None):
+    def reply(self, body, content_type, status=200, cache="no-store", *, lang=None, cookie=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         if lang:
             self.send_header("Content-Language", lang)
             self.send_header("Vary", "Cookie" if content_type.startswith("text/html") else "Accept-Language")
@@ -629,11 +631,24 @@ class Viewer(BaseHTTPRequestHandler):
     def json(self, data, status=200):
         self.reply(json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8", status, lang=self.lang)
 
+    def guest(self):
+        return self.server.guests.require(self.headers) if self.server.guests else None
+
+    @property
+    def scope(self):
+        """Replay Studio revisions and private live recordings share the same owner."""
+        return self.guest()
+
+    def live_reply(self, state):
+        self.json(state, 202 if state["status"] == "queued" else 200)
+
     def do_GET(self):
         url = urlsplit(self.path)
         path = url.path
         if path == "/health" and hasattr(self.server, "native_info"):
-            self.json({**self.server.native_info, "liveBusy": self.server.live_battles.busy()})
+            info = self.server.native_info
+            counts = self.server.live_battles.counts()
+            self.json({**info, **counts} if self.server.guests else {**info, "liveBusy": counts["liveBusy"]})
             return
         if path == "/api/trial-clips":
             packs = (BATTLE_CLIPS / "trials.json", BATTLE_CLIPS / "trial-models.json", BATTLE_CLIPS / "trial-scenery.json")
@@ -645,17 +660,19 @@ class Viewer(BaseHTTPRequestHandler):
             cache = "no-store" if mime == "application/json" else "private, max-age=3600"
             self.reply(body, mime, cache=cache)
             return
-        if path == "/replay-stage":
-            body = index_page(self.lang, "index.html").replace(b"<html ", b"<html data-replay-stage ", 1)
-            self.reply(body, "text/html; charset=utf-8", lang=self.lang)
-            return
-        if path in ("/", "/army-editor", "/village-editor"):
+        if path in ("/", "/army-editor", "/village-editor", "/replay-stage"):
             lang = self.lang
-            page = "index.html" if path == "/" else path[1:] + ".html"
+            page = "index.html" if path in ("/", "/replay-stage") else path[1:] + ".html"
             body = index_page(lang, page)
-            if hasattr(self.server, "native_info"):
+            if path == "/replay-stage":
+                body = body.replace(b"<html ", b"<html data-replay-stage ", 1)
+            elif hasattr(self.server, "native_info"):
                 body = body.replace(b"<html ", b'<html data-native-build="190032019" data-layout-links ', 1)
-            self.reply(body, "text/html; charset=utf-8", lang=lang)
+            cookie = None
+            if self.server.guests:
+                owner, cookie = self.server.guests.page(self.headers)
+                body = body.replace(b"<html ", f'<html data-guest="{owner}" '.encode(), 1)
+            self.reply(body, "text/html; charset=utf-8", lang=lang, cookie=cookie)
             return
         if path == "/api/village-catalogue":
             self.json(village_editor.catalogue(self.server.sprites)[0])
@@ -668,11 +685,12 @@ class Viewer(BaseHTTPRequestHandler):
         if path == "/api/army-catalogue":
             self.json(self.server.army_library.catalogue())
             return
-        if path == "/api/army-library":
-            self.json(self.server.army_library.list())
-            return
-        if path in ("/api/army-library/builder", "/api/army-library/capital"):
-            self.json(self.server.army_library.list(path.rsplit("/", 1)[1]))
+        if path in ("/api/army-library", "/api/army-library/builder", "/api/army-library/capital"):
+            try:
+                library = self.server.guests.armies(self.guest()) if self.server.guests else self.server.army_library
+                self.json(library.list("home" if path == "/api/army-library" else path.rsplit("/", 1)[1]))
+            except MessageError as exc:
+                self.json({"error": exc.localized(self.lang)}, 401 if exc.key == "guest_expired" else 400)
             return
         if path == "/api/defense-catalogue":
             groups = self.server.army_library.catalogue()["groups"]
@@ -709,15 +727,17 @@ class Viewer(BaseHTTPRequestHandler):
             return
         if (match := LIVE_ROUTE.fullmatch(path)) and match[2] == "recording":
             try:
-                document, _, _, score = self.server.live_battles.get(match[1]).recording()
+                document, _, _, score = self.server.live_battles.get(match[1], self.guest()).recording()
                 if hasattr(self.server, "native_info"):
                     document = make_recording(document, score)
                 self.json(document)
             except MessageError as exc:
-                self.json({"error": exc.localized(self.lang)}, 404 if exc.key == "live_missing" else 409)
+                self.json({"error": exc.localized(self.lang)}, {"guest_expired": 401, "live_missing": 404}.get(exc.key, 409))
             return
         pages = {
             "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
+            "/guest.js": ("guest.js", "text/javascript; charset=utf-8"),
+            "/guest-replays.js": ("guest-replays.js", "text/javascript; charset=utf-8"),
             "/viewer.css": ("viewer.css", "text/css; charset=utf-8"),
             "/settings.css": ("settings.css", "text/css; charset=utf-8"),
             "/themes.css": ("themes.css", "text/css; charset=utf-8"),
@@ -802,7 +822,8 @@ class Viewer(BaseHTTPRequestHandler):
                                                 self.server.army_library.local, DATABASE, TEMPLATE))
                 return
             if route == "/api/army-library":
-                self.json(self.server.army_library.save(req))
+                self.json(self.server.guests.save(self.guest(), req) if self.server.guests
+                          else self.server.army_library.save(req))
                 return
             if route == "/api/army":
                 if "composition" in req:
@@ -852,7 +873,8 @@ class Viewer(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
         except MessageError as exc:
-            status = {"live_missing": 404, "live_busy": 409, "live_recording_pending": 409}.get(exc.key, 400)
+            status = {"guest_expired": 401, "live_missing": 404, "live_busy": 409, "live_guest_busy": 409,
+                      "live_queue_full": 429, "live_recording_pending": 409}.get(exc.key, 400)
             self.json({"error": exc.localized(self.lang)}, status)
         except ReplayUnavailable as exc:
             self.json({"error": tr(self.lang, exc.key)}, 503)
@@ -933,6 +955,7 @@ class Viewer(BaseHTTPRequestHandler):
         return response
 
     def start_live(self, req):
+        owner = self.guest()
         if not getattr(self.server.replay, "live_available", False):
             raise ReplayUnavailable("live_unavailable")
         projectiles = req.get("projectiles", False)
@@ -949,20 +972,22 @@ class Viewer(BaseHTTPRequestHandler):
         document, _, _, placed = build_replay(village, scene, composition, defense=defense, library=library,
                                                battle_modifier=req.get("battleModifier"), live_orders=live_orders,
                                                army_town_hall=army_town_hall)
-        self.json(self.server.live_battles.start(self.server.replay, document, placed, live_orders,
-                                                 projectiles=projectiles, spells=spells, defenses=defenses, speed=speed,
-                                                 actor_visuals=actor_visuals))
+        state = self.server.live_battles.start(self.server.replay, document, placed, live_orders,
+                                               projectiles=projectiles, spells=spells, defenses=defenses, speed=speed,
+                                               actor_visuals=actor_visuals, owner=owner)
+        self.live_reply(state)
 
     def live_command(self, identity, operation, req):
-        battle = self.server.live_battles.get(identity)
+        owner = self.guest()
         if operation == "step":
-            response = battle.step(req)
+            response = self.server.live_battles.step(identity, req, owner)
             if response.get("recordingAvailable") and req.get("control") != "close" and hasattr(self.server, "studio"):
                 from replay_studio import remember
-                doc, _, _, _ = battle.recording()
+                doc, _, _, _ = self.server.live_battles.get(identity, owner).recording()
                 remember(self, response, doc)
-            self.json(response)
+            self.live_reply(response)
             return
+        battle = self.server.live_battles.get(identity, owner)
         view = ReplayView.parse(req["visualization"])
         document, events, placed, original = battle.recording()
         response = self.replay_output(document, events, recording_ticks(document["end_tick"]), placed, view)
@@ -1038,14 +1063,15 @@ class Viewer(BaseHTTPRequestHandler):
 
 
 class ViewerServer(ThreadingHTTPServer):
+    guests = None
     allow_reuse_address = sys.platform != "win32"
     # A cold replay opens parallel connections for the board and army sprites.
     request_queue_size = 64
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, live_slots=1, **kwargs):
         from replay_studio import Studio
         self.studio = Studio()
-        self.live_battles = LiveBattles()
+        self.live_battles = LiveBattles(slots=live_slots)
         super().__init__(*args, **kwargs)
 
     def server_close(self):

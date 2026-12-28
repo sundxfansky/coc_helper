@@ -1,4 +1,5 @@
 import {api, language, t} from "./i18n.js";
+import {guestKey} from "./guest.js";
 import {setupVillagePicker} from "./mode-nav.js";
 import {KINDS, SIZE, TRANSFER, EDITOR_DRAFT, SAVE_PREFIX as savePrefix, saveProject, exportProject,
   readProject, createProject, allowed, fits, itemAt, stroke, hall, boardSize} from "./village-model.js";
@@ -221,7 +222,7 @@ function offerCurrentVillage() {
   button.onclick=null;
   if(doc.kind!=="home" || savedId) return;
   try {
-    const saved=sessionStorage.getItem("playground.lastHome");
+    const saved=sessionStorage.getItem(guestKey("playground.lastHome"));
     if(!saved) return;
     const project=readProject(JSON.parse(saved),catalogue);
     if(project.kind!=="home" || JSON.stringify(project)===JSON.stringify(doc)) return;

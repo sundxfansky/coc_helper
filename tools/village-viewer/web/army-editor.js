@@ -1,4 +1,5 @@
 import { api, language, locale, t } from "./i18n.js";
+import {guestKey} from "./guest.js";
 import {armyLabel,itemLabel} from "./village-labels.js";
 import "./mode-nav.js";
 import {message, showTransition} from "./preparation.js";
@@ -13,7 +14,7 @@ const villagePicker = byId("army-village");
 const family = byId("unit-family"), movement = byId("unit-movement"), space = byId("unit-space");
 const clearFilters = byId("clear-filters");
 const catalogues = new Map(), sessions = new Map();
-const languageDrafts = "playground.army-language.v1";
+const languageDrafts = guestKey("playground.army-language.v1");
 let switchingLanguage = false;
 const homeSave = new URLSearchParams(location.search).get("saved");
 const initialVillage = new URLSearchParams(location.search).get("village");

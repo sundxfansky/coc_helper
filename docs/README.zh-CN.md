@@ -18,6 +18,12 @@ docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 
 配置仓库和令牌后，推送到 `master` 只测试和发布程序。完整资源须按授权范围单独分发。已有 VPS 可用 `python3 hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime` 复用原始 ZIP、资源卷和网关。
 
+### 多人共用 Docker 版
+
+首次访问自动生成游客身份，编号可在**设置**中查看。同一浏览器配置文件下的标签页共用一个游客。服务器为每位游客分别保存配兵，当前浏览器保存阵型、草稿和**我的最近回放**中的 10 场战斗。清除 Cookie 或更换浏览器会得到新身份，请提前导出重要文件。原有共享配兵保留在卷里，由管理员确认归属后再分配。
+
+默认两人可同时实时战斗。每位游客最多占一个战斗或排队名额，轮到时会自动进入准备阶段，也可点击**取消排队**。新版 `compose.hub.yaml` 支持用 `COCHELPER_LIVE_SLOTS` 设置 1 到 8 个实时名额，另留一个进程用于计划推演和回放。游客身份无法验证真实用户，请保留反代的访问控制。Mac 个人版启动方式不变。详见[多用户配置和升级](docker-hub.md#多用户配置和升级)。
+
 ## 在自己的 VPS 上用 Docker 部署
 
 部署的是国际服 **8795 原生战斗版**，含村庄编辑器、配兵、计划进攻、实时下兵和回放。建议 Linux x86_64、2 核、至少 2 GiB 可用内存、4 GiB 空闲磁盘。VPS 需已安装支持 `docker compose up --wait` 的 Compose 插件，建议 Docker Engine 28 或更新版本。SSH 用户需能运行 Docker。请先确认服务器可信且 8795 空闲。
@@ -28,7 +34,7 @@ docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 
 **生成离线包或直接部署源码**。如果只有源码，先用下方 Mac 面板导出 `COCHelper-Runtime-19.32.18.zip` 并放到仓库根目录。构建机需有 Docker Compose 和可用的 linux/amd64 构建环境，首次构建会下载官方基础镜像和 Python 依赖。生成离线包时运行 `python3 -B tools/deploy/pack_vps.py`。如果源码和私有 ZIP 已经在 VPS 上，则直接运行 `docker compose build` 再运行 `docker compose up -d --wait`。已有离线包也可在 VPS 上解开外层 tar，进入生成的目录执行 `./start.sh`，无需在 VPS 上拉取镜像或安装 Python、NDK。
 
-**管理与数据**。在 VPS 的 `~/COCHelper-VPS-19.32.18-amd64` 下用 `docker compose ps -a` 看状态，`docker compose logs --tail 50` 排查，`docker compose stop` 停服。导入容器 `prepare` 成功后退出，`viewer` 和 `gateway` 应为 healthy。运行资源只读，配兵保存在 `cochelper_armies` 卷，保留数据时不要用 `down -v`。村庄和链接缓存跟随浏览器及端口，回放请自行下载。原 Mac 数据不会自动迁移。
+**管理与数据**。在 VPS 的 `~/COCHelper-VPS-19.32.18-amd64` 下用 `docker compose ps -a` 看状态，`docker compose logs --tail 50` 排查，`docker compose stop` 停服。导入容器 `prepare` 成功后退出，`viewer` 和 `gateway` 应为 healthy。运行资源只读，配兵保存在 `cochelper_armies` 卷，保留数据时不要用 `down -v`。村庄、链接缓存和最近回放跟随游客、浏览器及站点地址，需长期保留的回放请下载。原 Mac 数据不会自动迁移。
 
 此入口供个人通过 [SSH 隧道](https://man.openbsd.org/ssh.1#L) 使用。VPS 的 Nginx 只[发布到回环地址](https://docs.docker.com/engine/network/port-publishing/)，原生查看器使用独立内部网络，容器不挂载 Docker 套接字。服务没有用户登录，不要把 8795 映射到公网。
 

@@ -24,6 +24,8 @@ services:
     image: ${COCHELPER_REPOSITORY:-dddddongyang/cochelper}:${COCHELPER_APP_TAG:-app-19.32.18}
     init: true
     restart: unless-stopped
+    environment:
+      COCHELPER_LIVE_SLOTS: ${COCHELPER_LIVE_SLOTS:-2}
     depends_on:
       prepare:
         condition: service_completed_successfully

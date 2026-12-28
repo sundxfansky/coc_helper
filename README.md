@@ -30,6 +30,12 @@ Open [the viewer](http://127.0.0.1:8795/?lang=en). If needed, set `export COCHEL
 
 With the repository and token configured, pushes to `master` test and publish only the program. Distribute third-party runtime files only with appropriate permission. Existing VPS installations can use `hub_vps.py migrate --repository dddddongyang/cochelper --use-installed-runtime` to keep their verified ZIP, resource volume and gateway.
 
+### Sharing a Docker viewer
+
+Each browser profile gets a guest identity on first visit. Tabs share the same guest. You can see your ID in **Settings**. Armies are private to the guest on the server volume. Layouts, drafts and the last ten battles under **My recent replays** stay in this browser. Export important files before clearing cookies or switching browsers. A new guest cannot access the previous guest’s saves. Old shared army files remain on disk for the operator to assign.
+
+Two guests can fight live by default. Each guest can hold one place, either in battle or in the queue. The next guest starts automatically when a place opens. **Leave queue** cancels the request. Set `COCHELPER_LIVE_SLOTS` to 1–8 in the current `compose.hub.yaml` environment and recreate `viewer` to adjust capacity. One extra worker remains available for planned attacks and replays. Keep access controls at your reverse proxy. Guest cookies do not authenticate people. The personal Mac launchers keep their existing behavior.
+
 ## Private VPS deployment with Docker
 
 The VPS runs the native 8795 viewer with both editors, planned and live attacks and replays. Use a trusted Linux x86-64 VPS with Docker Engine (28+ recommended), Compose with `up --wait`, an SSH account with Docker access and port 8795 free. Allow roughly 2 CPUs, 2 GiB of available memory and 4 GiB of free disk space.

@@ -1,4 +1,5 @@
 import {itemLabel} from "./village-labels.js";
+import {guestKey} from "./guest.js";
 import { api, language, locale, t } from "./i18n.js";
 
 const root = document.getElementById("defense-config");
@@ -9,7 +10,7 @@ let catalogue;
 let loading;
 
 const roleName = role => t(`defense_role_${role}`);
-const storageKey = scene => `village-defense-v1:${scene.defenseKey}`;
+const storageKey = scene => guestKey(`village-defense-v1:${scene.defenseKey}`);
 
 export function setDefenseScene(next) {
   if (next.defenseKey !== scene?.defenseKey) {
