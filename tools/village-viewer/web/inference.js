@@ -1027,10 +1027,11 @@ function receiveLiveState(next, cause) {
   attackButton(live.pause, next.status === "paused" ? "play" : "pause",
     next.status === "paused" ? "live_resume" : "live_pause");
   attackButton(live.finish, "stop", scouting ? "live_cancel" : "live_finish");
-  if (next.recordingAvailable && previousStatus !== "finished")
+  if (next.recordingAvailable && previousStatus !== "finished") {
     studio?.remember(next, replayTitle());
+    void recent?.save({liveId:next.id});
+  }
   if (next.recordingAvailable) live.download.href = `/api/live/${encodeURIComponent(next.id)}/recording?lang=${language}`;
-  if (next.recordingAvailable && previousStatus !== "finished") void recent?.save({liveId:next.id});
   if (!liveCanDeploy()) showLiveHint("");
   drawLiveState(next);
   updateLiveSelection(cause === "command" || previousStatus !== next.status);

@@ -2,6 +2,7 @@
 
 import logging
 from collections import Counter, deque
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
@@ -26,6 +27,9 @@ PREPARATION_SECONDS = 30
 MIN_LIVE_SPEED = .25
 ACTIVE_IDLE_SECONDS = 60
 PAUSED_IDLE_SECONDS = 300
+ACTIVE_STATES = ("preparing", "running", "paused")
+QUEUE_IDLE_SECONDS = 20
+MAX_WAITING = 16
 RECORDING_SECONDS = 3600
 MAX_RECORDINGS = 16
 # Same strict client thresholds as the human gestures used by the RL environment.
@@ -121,8 +125,9 @@ class HeldDeployment:
 
 class LiveBattle:
     def __init__(self, pool, document, placed, orders, clock, projectiles=False, spells=False, defenses=False, speed=1,
-                 actor_visuals=False):
-        self.id = token_urlsafe(18)
+                 actor_visuals=False, *, identity=None, owner=None):
+        self.id = identity or token_urlsafe(18)
+        self.owner = owner
         self.lock = Lock()
         self.clock = clock
         self.document = document
@@ -448,15 +453,10 @@ class LiveBattle:
         self.release()
 
 
-ACTIVE_STATES = ("preparing", "running", "paused")
-QUEUE_IDLE_SECONDS = 20
-MAX_WAITING = 16
-
-
 @dataclass
 class Ticket:
     owner: str | None
-    create: object
+    create: Callable[[], LiveBattle]
     last_contact: float
     cancelled: bool = False
 
@@ -497,8 +497,9 @@ class LiveBattles:
 
     def start(self, pool, document, placed, orders, *, projectiles=False, spells=False, defenses=False, speed=1,
               actor_visuals=False, owner=None):
+        identity = token_urlsafe(18)
         create = partial(LiveBattle, pool, document, placed, orders, self.clock, projectiles, spells, defenses, speed,
-                         actor_visuals=actor_visuals)
+                         actor_visuals=actor_visuals, identity=identity, owner=owner)
         with self.lock:
             if self.stopped.is_set() or not getattr(pool, "live_available", False):
                 raise ReplayUnavailable("live_unavailable")
@@ -507,7 +508,6 @@ class LiveBattles:
             if (any(b.owner == owner for b in active) or any(t.owner == owner for t in self.opening.values())
                     or any(t.owner == owner for t in self.waiting.values())):
                 raise MessageError("live_guest_busy" if owner is not None else "live_busy")
-            identity = token_urlsafe(18)
             ticket = Ticket(owner, create, self.clock())
             if self.waiting or len(active) + len(self.opening) >= self.slots:
                 if owner is None:
@@ -527,8 +527,6 @@ class LiveBattles:
         battle = None
         try:
             battle = ticket.create()
-            battle.id = identity
-            battle.owner = ticket.owner
             initial = battle.snapshot()
             with self.lock:
                 if ticket.cancelled or self.stopped.is_set():

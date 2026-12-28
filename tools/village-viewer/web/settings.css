@@ -30,7 +30,7 @@
 #app-settings::backdrop { background:#05081199; backdrop-filter:blur(4px); }
 #guest-settings { padding:10px 12px; background:var(--control); border-radius:10px; }
 #guest-settings summary { cursor:pointer; color:var(--accent); font-weight:600; }
-#guest-settings p { color:var(--secondary); margin:8px 0; }
+#app-settings #guest-settings p { color:var(--secondary); margin:8px 0; }
 #guest-id { font-size:13px; overflow-wrap:anywhere; user-select:all; }
 #settings-form { max-height:calc(100dvh - 28px); display:flex; flex-direction:column; }
 #app-settings :is(.settings-head,.settings-footer,.setting-row) {
