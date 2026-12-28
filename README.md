@@ -32,6 +32,8 @@ Open [the viewer](http://127.0.0.1:8795/?lang=en). If needed, set `export COCHEL
 
 GitHub Actions publishes the program to GHCR after tests on `master`. The verified runtime has a separate tag and is reused across program updates. Docker Hub updates are paused. For a first migration from an offline VPS installation, use `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` to keep the existing ZIP, volume and gateway.
 
+To follow new releases automatically on a Linux server using the stock `compose.hub.yaml`, see [server updates](docs/docker-hub.md#双镜像部署的自动更新). The optional watcher checks GHCR every ten minutes, defers while live battles or queues are active and preserves both data volumes. A version switch briefly interrupts the viewer.
+
 ### Sharing a Docker viewer
 
 Each browser profile gets a guest identity on first visit. Tabs share the same guest. You can see your ID in **Settings**. Armies are private to the guest on the server volume. Layouts, drafts and the last ten battles under **My recent replays** stay in this browser. Export important files before clearing cookies or switching browsers. A new guest cannot access the previous guest’s saves. Old shared army files remain on disk for the operator to assign.

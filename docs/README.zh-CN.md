@@ -18,6 +18,8 @@ docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 
 推送到 `master` 并通过测试后，GitHub Actions 会把程序发布到 GHCR。资源使用独立标签，更新程序时复用。Docker Hub 已暂停更新。从离线 VPS 安装首次接入时，可用 `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` 保留 ZIP、资源卷和网关。
 
+使用原版 `compose.hub.yaml` 的 Linux 服务器可按[双镜像部署的自动更新](docker-hub.md#双镜像部署的自动更新)启用后台检查。每 10 分钟检查一次 GHCR，有实时对局或排队时暂缓，保留原资源卷和配兵卷。切换版本时网页会短暂中断。
+
 ### 多人共用 Docker 版
 
 首次访问自动生成游客身份，编号可在**设置**中查看。同一浏览器配置文件下的标签页共用一个游客。服务器为每位游客分别保存配兵，当前浏览器保存阵型、草稿和**我的最近回放**中的 10 场战斗。清除 Cookie 或更换浏览器会得到新身份，请提前导出重要文件。原有共享配兵保留在卷里，由管理员确认归属后再分配。

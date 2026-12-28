@@ -32,6 +32,8 @@ Ouvre [le village](http://127.0.0.1:8795/?lang=fr). Si le port est occupé, exé
 
 Après validation des tests sur `master`, GitHub Actions publie le programme sur GHCR. Les mises à jour réutilisent les ressources vérifiées, qui ont leur propre étiquette. Les publications sur Docker Hub sont suspendues. Pour migrer une première fois depuis une installation hors ligne sur un VPS, `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` conserve le ZIP, le volume et la passerelle.
 
+Pour suivre les nouvelles versions sur un serveur Linux qui utilise le fichier `compose.hub.yaml` d’origine, consulte le [guide de mise à jour](docker-hub.md#双镜像部署的自动更新). Le service facultatif vérifie GHCR toutes les dix minutes. Il attend la fin des combats en direct et de la file d’attente, puis conserve les deux volumes lors de la mise à jour. Le changement de version interrompt brièvement l’accès au serveur de jeu.
+
 ### Partager le serveur Docker
 
 Chaque profil de navigateur reçoit une identité d’invité dès la première visite. Ses onglets partagent le même invité. Son identifiant apparaît dans **Réglages**. Le volume du serveur conserve ses armées privées. Les plans, les brouillons et les dix derniers combats de **Mes replays récents** restent dans ce navigateur. Exporte les fichiers importants avant de changer de navigateur ou d’effacer les cookies. Un nouvel invité ne retrouve pas les sauvegardes du précédent. L’administrateur peut attribuer les anciens fichiers d’armées partagés, conservés sur le disque.
