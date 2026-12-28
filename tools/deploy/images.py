@@ -20,6 +20,9 @@ from vps_runtime import PUBLISHED_ARCHIVE
 APP = "app-19.32.18"
 RUNTIME = "runtime-19.32.18-" + PUBLISHED_ARCHIVE[:12]
 ROOT = bundle.ROOT
+sys.path.insert(0, str(ROOT / "tools/village-viewer"))
+from app_version import VERSION, source_version
+
 HUB = "https://hub.docker.com/v2/"
 GHCR = "ghcr.io/"
 
@@ -84,7 +87,11 @@ def build_app(repository, revision, ndk=None):
             if checksum != CONTAINER_BRIDGE_SHA256:
                 raise ValueError(f"Unexpected adapter checksum {checksum}. Use Android NDK 28.2.13676358.")
             target = ["--target", "viewer-release", "--build-context", "compiled-bridge=" + folder]
+        identity = source_version(release=revision != "local")
+        if revision != "local" and identity["revision"] != revision:
+            raise ValueError("Release revision does not match the source checkout")
         subprocess.run(["docker", "build", "--platform", "linux/amd64", *target,
+                        "--build-arg", "APP_VERSION=" + identity["appVersion"],
                         "--build-arg", "REVISION=" + revision, *source_label(repository),
                         "-t", f"{repository}:{APP}", "."], cwd=ROOT, check=True)
 
@@ -173,7 +180,13 @@ def tags_for(image, role):
     revision = labels.get("org.opencontainers.image.revision", "")
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Release builds must identify the Git commit")
-    return ["app-" + revision, APP]
+    # Images published before app versioning have only a commit and a channel.
+    version = labels.get("org.opencontainers.image.version")
+    if version is None:
+        return ["app-" + revision, APP]
+    if not VERSION.fullmatch(version):
+        raise ValueError("Release builds require a numeric app version")
+    return ["app-" + revision, "app-v" + version, APP]
 
 
 def check_content(image_id, role):

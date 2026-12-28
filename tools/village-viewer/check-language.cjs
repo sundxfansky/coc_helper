@@ -4,6 +4,11 @@ const {chromium} = require('playwright');
 const dataMode = process.argv.includes('--data');
 const base = 'http://127.0.0.1:' + (process.env.COCHELPER_TEST_PORT || (dataMode ? 8796 : 8795));
 const headings = {en: 'Settings', fr: 'Réglages', 'zh-CN': '设置'};
+const versionLabels = {
+  en: ['App version', 'Resource version'],
+  fr: ['Version de l’application', 'Version des ressources'],
+  'zh-CN': ['程序版本', '资源版本'],
+};
 
 async function main() {
   const browser = await chromium.launch({channel: 'chrome'});
@@ -15,11 +20,15 @@ async function main() {
     const health = await page.request.get(base + '/health');
     assert.equal(health.status(), 200);
     const info = await health.json();
+    assert.match(info.appVersion, /^(?:\d+\.\d+\.\d+(?:-dev)?|local)$/);
+    assert.equal(info.resourceVersion, '19.32.18');
+    assert.match(info.revision, /^(?:[0-9a-f]{40}|local)$/);
     if (dataMode) {
       assert.equal(info.intl.version, '19.32.18');
       assert.equal(info.intl.native, false);
     } else {
       assert.equal(info.build, 190032019);
+      assert.equal(info.version, info.resourceVersion);
       assert.equal(info.engine, 'libg');
     }
 
@@ -28,6 +37,9 @@ async function main() {
       assert.equal(response.headers()['content-language'], lang, `Wrong server language at ${response.url()}`);
       assert.equal(await page.locator('html').getAttribute('lang'), lang);
       assert.equal(await page.locator('#open-settings').getAttribute('aria-label'), headings[lang]);
+      assert.deepEqual(await page.locator('.settings-versions dt').allTextContents(), versionLabels[lang]);
+      assert.equal(await page.locator('#app-version').textContent(), info.appVersion);
+      assert.equal(await page.locator('#resource-version').textContent(), info.resourceVersion);
       console.log(`${response.url()} → ${headings[lang]}`);
     }
 
@@ -35,6 +47,10 @@ async function main() {
       const path = new URL(page.url()).pathname;
       const current = await page.locator('html').getAttribute('lang');
       await page.locator('#open-settings').click();
+      const versions = page.locator('.settings-versions');
+      await versions.scrollIntoViewIfNeeded();
+      assert.ok(await versions.isVisible());
+      assert.ok(await versions.evaluate(el => el.scrollWidth <= el.clientWidth));
       assert.equal(await page.locator('#settings-heading').innerText(), headings[current]);
       assert.equal(await page.locator('input[name=language]:checked').inputValue(), current);
       await page.locator(`.language-choices span[lang="${lang}"]`).click();

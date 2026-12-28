@@ -146,6 +146,8 @@
   "settings_dim": ["Assombrir le fond","Background dimming", "背景暗度"],
   "settings_default_grid": ["Afficher la grille par défaut","Show grid by default", "默认显示网格"],
   "settings_motion": ["Réduire les transitions","Reduce interface motion", "减少界面动效"],
+  "settings_app_version": ["Version de l’application","App version", "程序版本"],
+  "settings_resource_version": ["Version des ressources","Resource version", "资源版本"],
   "settings_numbers": ["Numéros des troupes","Troop numbers", "兵种编号"],
   "settings_troop_bar": ["Troupes sous le village", "Troops below the village", "在村庄下方显示兵种栏"],
   "settings_troop_size": ["Taille des cartes", "Deployment bar size", "下兵栏大小"],

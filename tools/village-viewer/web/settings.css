@@ -153,6 +153,14 @@
 #dim-row:has(:disabled) { opacity:.48; }
 #settings-percent, #troop-size-value { min-width:40px; text-align:right; font-variant-numeric:tabular-nums; }
 #app-settings .settings-options { border-top:1px solid var(--rule); display:grid; gap:14px; padding-top:16px; }
+#app-settings .settings-versions:not([hidden]) {
+  display:flex; flex-wrap:wrap; gap:8px 20px; justify-content:space-between;
+  border-top:1px solid var(--rule); margin:0; padding-top:12px; color:var(--muted); font-size:14px;
+}
+#app-settings .settings-versions div { display:flex; align-items:baseline; gap:8px; }
+#app-settings .settings-versions dd {
+  margin:0; color:var(--secondary); font-weight:600; font-variant-numeric:tabular-nums; user-select:all;
+}
 :is(#app-settings, .army-scope) input[type=checkbox] {
   appearance:none; padding:0; width:38px; height:22px; margin:0; flex:none; border:0; border-radius:20px;
   background:var(--rule); cursor:pointer;

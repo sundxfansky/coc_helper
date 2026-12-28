@@ -27,12 +27,18 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
+      - name: Determine the app version from the master history
+        run: |
+          version=$(python -B tools/village-viewer/app_version.py --release)
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "COCHelper $version · resources 19.32.18 · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
       - name: Test the clean source checkout
         run: |
           python -m pip install --only-binary=:all: jsonschema==4.25.1
@@ -63,7 +69,12 @@ jobs:
       - name: Start both images and check live mode, replay and defending archers
         run: |
           docker compose -f compose.hub.yaml up -d --pull never --wait --wait-timeout 300
-          curl -fsS http://127.0.0.1:8795/health | jq -e --arg sha "$GITHUB_SHA" '.revision == $sha and .live and .runtime == "docker"'
+          curl -fsS http://127.0.0.1:8795/health | jq -e --arg sha "$GITHUB_SHA" --arg version "$APP_VERSION" '
+            .revision == $sha and .live and .runtime == "docker" and .appVersion == $version
+            and .resourceVersion == "19.32.18" and .version == .resourceVersion and .build == 190032019'
+          curl -fsS 'http://127.0.0.1:8795/?lang=zh-CN' -o "$RUNNER_TEMP/viewer.html"
+          grep -Fq "id=\"app-version\">$APP_VERSION</dd>" "$RUNNER_TEMP/viewer.html"
+          grep -Fq 'id="resource-version">19.32.18</dd>' "$RUNNER_TEMP/viewer.html"
           curl -fsS http://127.0.0.1:8795/replay-stage -o "$RUNNER_TEMP/stage.html"
           grep -q 'data-replay-stage' "$RUNNER_TEMP/stage.html"
           docker compose -f compose.hub.yaml exec -T viewer python -B - <<'PY'
@@ -82,7 +93,7 @@ jobs:
       - name: Show startup diagnostics
         if: failure()
         run: docker compose -f compose.hub.yaml logs --tail 40
-      - name: Publish the commit tag and then the application channel to GHCR
+      - name: Publish the commit, app version and compatibility channel to GHCR
         env:
           DOCKER_CONFIG: ${{ runner.temp }}/ghcr
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -92,19 +103,21 @@ jobs:
           unset GHCR_TOKEN
           trap 'docker logout ghcr.io' EXIT
           python -B tools/deploy/images.py push-app "$REPOSITORY" --use-docker-login
-      - name: Verify public Compose pulls and both application tags without credentials
+      - name: Verify public Compose pulls and all application tags without credentials
         env:
           DOCKER_CONFIG: ${{ runner.temp }}/anonymous
         run: |
           docker compose -f compose.hub.yaml pull --policy always
           docker pull --quiet --platform linux/amd64 "$REPOSITORY:app-$GITHUB_SHA"
-          for tag in "$RUNTIME" "app-$GITHUB_SHA" "$APP"; do
+          docker pull --quiet --platform linux/amd64 "$REPOSITORY:app-v$APP_VERSION"
+          for tag in "$RUNTIME" "app-$GITHUB_SHA" "app-v$APP_VERSION" "$APP"; do
             ref="$REPOSITORY:$tag"
             digest=$(docker buildx imagetools inspect "$ref" | awk '$1 == "Digest:" {print $2; exit}')
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             echo "$ref $digest" | tee -a "$GITHUB_STEP_SUMMARY"
             if [[ "$tag" == "$RUNTIME" ]]; then test "$digest" = "$RUNTIME_DIGEST"; fi
             if [[ "$tag" == "app-$GITHUB_SHA" ]]; then commit_digest=$digest; fi
-            if [[ "$tag" == "$APP" ]]; then test "$digest" = "$commit_digest"; fi
+            if [[ "$tag" == "$APP" || "$tag" == "app-v$APP_VERSION" ]]; then test "$digest" = "$commit_digest"; fi
           done
           test "$(docker image inspect "$REPOSITORY:$APP" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          test "$(docker image inspect "$REPOSITORY:$APP" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "$APP_VERSION"

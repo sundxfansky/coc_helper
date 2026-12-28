@@ -1,6 +1,10 @@
 # Layer on compose.hub.yaml in a source checkout. Edits never enter the resource volume.
 services:
   viewer:
+    # Bind-mounted sources may differ from the version baked into the image.
+    environment:
+      COCHELPER_APP_VERSION: ${COCHELPER_APP_VERSION:-local}
+      COCHELPER_REVISION: ${COCHELPER_REVISION:-local}
     volumes:
       - type: bind
         source: ./tools

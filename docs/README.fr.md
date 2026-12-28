@@ -14,7 +14,9 @@ Dans **Réglages → Langue**, choisis **Français**, **English** ou **简体中
 
 Après un combat natif sur le port 8795, ouvre **Studio de replay** pour parcourir la chronologie, comparer deux attaques ou modifier une copie des ordres. Les anciens paquets privés vérifiés restent utilisables avec leur bibliothèque d’origine. Pour appliquer le correctif de la troupe défensive de l’HDV 19, recompile la bibliothèque avec le NDK 28.2.13676358.
 
-Avant de réutiliser un serveur, les lanceurs vérifient la version du jeu, le chinois simplifié, les liens de plan et les nouvelles commandes. Le lanceur natif vérifie aussi la page de lecture du Studio. Si le port est occupé, attends la fin du démarrage. Si une ancienne version de COCHelper tourne encore, enregistre ton travail, appuie sur **Ctrl+C** dans son terminal et relance le serveur. Actualiser la page ne suffit pas.
+En combat natif et en mode données, les **Réglages** indiquent les deux versions. COCHelper commence à `1.0.0`. Le dernier nombre augmente à chaque commit de la lignée principale de `master` (premier parent). La version des ressources suit celle de l’APK officiel, actuellement `19.32.18`. La route `/health` fournit `appVersion`, `resourceVersion` et la révision Git `revision`.
+
+Avant de réutiliser un serveur, les lanceurs vérifient la version de l’application, le commit, les ressources du jeu, le chinois simplifié, les liens de plan et les nouvelles commandes. Le lanceur natif vérifie aussi la page de lecture du Studio. Si le port est occupé, attends la fin du démarrage. Si une ancienne version de COCHelper tourne encore, enregistre ton travail, appuie sur **Ctrl+C** dans son terminal et relance le serveur. Actualiser la page ne suffit pas.
 
 ## Utiliser les deux images Docker en local
 

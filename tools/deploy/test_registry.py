@@ -55,6 +55,27 @@ class Registry(unittest.TestCase):
             self.assertEqual((stage / "input.zip").stat().st_mode & 0o777, 0o400)
             self.assertTrue((images.ROOT / ".dockerignore").read_text().splitlines()[1] == "**")
 
+    def test_versioned_application_publishes_commit_version_then_channel(self):
+        image = metadata()
+        labels = image["Config"]["Labels"]
+        labels["org.opencontainers.image.version"] = "1.2.34"
+        self.assertEqual(images.tags_for(image, "app"), ["app-" + SHA, "app-v1.2.34", deploy.APP])
+        for value in ("1.0.0-dev", "local", "1.0", "1.2.3/invalid"):
+            labels["org.opencontainers.image.version"] = value
+            with self.assertRaisesRegex(ValueError, "app version"):
+                images.tags_for(image, "app")
+
+    def test_app_build_includes_checkout_version_and_matching_revision(self):
+        with patch.object(images, "source_version", return_value={"revision": SHA, "appVersion": "1.2.34"}), \
+                patch.object(images.subprocess, "run") as run:
+            images.build_app(REPO, SHA)
+            args = run.call_args.args[0]
+            self.assertIn("APP_VERSION=1.2.34", args)
+            self.assertIn("REVISION=" + SHA, args)
+            with self.assertRaisesRegex(ValueError, "revision does not match"):
+                images.build_app(REPO, "b" * 40)
+            run.assert_called_once()
+
     def test_data_and_app_are_distinct_and_consistent(self):
         self.assertEqual(images.tags_for(metadata(), "app"), ["app-" + SHA, deploy.APP])
         self.assertEqual(images.tags_for(metadata("runtime"), "runtime"), [deploy.RESOURCES])

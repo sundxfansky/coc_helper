@@ -35,6 +35,9 @@ services:
     build:
       context: .
       target: viewer
+      args:
+        APP_VERSION: ${COCHELPER_APP_VERSION:-local}
+        REVISION: ${COCHELPER_REVISION:-local}
     init: true
     restart: unless-stopped
     depends_on:

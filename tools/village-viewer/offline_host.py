@@ -298,11 +298,13 @@ class Host(Preview):
         if not self.local():
             return self.json({}, 403)
         path = urlsplit(self.path).path
+        versions = getattr(self.server, "versions", None)
         if path == "/health":
             return self.json(
                 dict(
                     app="PlaygroundMac/1",
                     editor=self.editor,
+                    **(versions or {}),
                     **profile_fields(),
                     layouts=len(LAYOUTS.index),
                     engine=lab.CAT["engine"] if lab else None,
@@ -310,10 +312,9 @@ class Host(Preview):
             )
         if path in ("/", "/village-editor"):
             editor = path != "/"
-            page = (
-                index_page(self.lang, "village-editor.html")
-                if editor
-                else index_page(self.lang, preview=True)
+            page = index_page(
+                self.lang, "village-editor.html" if editor else "index.html",
+                preview=not editor, versions=versions,
             )
             page = page.replace(
                 b"<html ",

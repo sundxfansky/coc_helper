@@ -1,8 +1,10 @@
 # Shared by the international launchers. A matching game build alone does not
 # mean a long-running Python process supports the current viewer routes.
 viewer_ready() {
-    /usr/bin/curl -fs --max-time 2 "$url/health" | grep -Fq "$health_marker" || return 1
-    local page
+    local health page
+    health=$(/usr/bin/curl -fs --max-time 2 "$url/health") || return 1
+    [[ $health == *"$health_marker"* ]] || return 1
+    .tools/mac-python/bin/python -B tools/village-viewer/app_version.py --check <<< "$health" || return 1
     page=$(/usr/bin/curl -fs --max-time 3 "$url/?lang=zh-CN") || return 1
     [[ $page == *'data-layout-links lang="zh-CN"'* && $page == *'id="level-summary"'* ]] || return 1
     if [[ $url == *:8795 ]]; then

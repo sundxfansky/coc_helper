@@ -663,7 +663,7 @@ class Viewer(BaseHTTPRequestHandler):
         if path in ("/", "/army-editor", "/village-editor", "/replay-stage"):
             lang = self.lang
             page = "index.html" if path in ("/", "/replay-stage") else path[1:] + ".html"
-            body = index_page(lang, page)
+            body = index_page(lang, page, versions=getattr(self.server, "native_info", None))
             if path == "/replay-stage":
                 body = body.replace(b"<html ", b"<html data-replay-stage ", 1)
             elif hasattr(self.server, "native_info"):

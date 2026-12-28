@@ -27,10 +27,12 @@ COPY analysis/ analysis/
 COPY examples/ examples/
 COPY tools/ tools/
 ARG REVISION=local
+ARG APP_VERSION=local
 LABEL org.opencontainers.image.revision=$REVISION \
+      org.opencontainers.image.version=$APP_VERSION \
       io.cochelper.component=app \
       io.cochelper.build=190032019
-ENV COCHELPER_REVISION=$REVISION
+ENV COCHELPER_REVISION=$REVISION COCHELPER_APP_VERSION=$APP_VERSION
 USER 10001:10001
 EXPOSE 8795
 CMD ["python", "tools/village-viewer/serve_intl.py", "--container"]

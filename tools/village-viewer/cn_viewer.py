@@ -106,6 +106,9 @@ def cn_server(
     try:
         offline.CN = profile
         with server_class(("127.0.0.1", port), CNHost) as http:
+            if international:
+                from app_version import viewer_versions
+                http.versions = viewer_versions(profile["source"]["apk_version"])
             yield http
     finally:
         offline.CN = previous
@@ -115,7 +118,8 @@ def run_cn(database, port, server_class, visual_scene, sprites, *, international
     with cn_server(
         database, port, server_class, visual_scene, sprites, international=international
     ) as http:
-        label = "国际服 19.32.18" if international else "国服 19.100.1"
+        label = (f"COCHelper {http.versions['appVersion']} · 国际服资源 {http.versions['resourceVersion']}"
+                 if international else "国服 19.100.1")
         print(
             f"{label} · 离线数据模式（非原生战斗） http://127.0.0.1:{http.server_port}/",
             flush=True,

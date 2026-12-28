@@ -34,6 +34,7 @@ def main():
 
     game_version.VIEWER_RELEASE = game_version.INTL_190032019
     import serve
+    from app_version import viewer_versions
     from intl_runtime import prepare_worker
     from verify_intl import REFERENCE, check_live, checked
 
@@ -91,18 +92,20 @@ def main():
         if args.container:
             check_live(server.replay, doc, score)
             print("Native replay, live deployment and reset passed", score, flush=True)
+        resource_version = info["source"]["apk_version"]
         server.native_info = {
+            **viewer_versions(resource_version, container=args.container),
             "build": info["guest"]["bridgeBuild"],
-            "version": "19.32.18",
+            "version": resource_version,
             "engine": "libg",
             "live": True,
             "workers": slots + 1,
         }
         if args.container:
             server.native_info["runtime"] = "docker"
-            server.native_info["revision"] = os.environ.get("COCHELPER_REVISION", "local")
         print(
-            f"国际服 19.32.18 · 原生战斗 http://127.0.0.1:{server.server_port}/",
+            f"COCHelper {server.native_info['appVersion']} · 国际服资源 {resource_version} · "
+            f"原生战斗 http://127.0.0.1:{server.server_port}/",
             flush=True,
         )
         try:

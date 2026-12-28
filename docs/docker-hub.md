@@ -4,7 +4,8 @@
 
 | 标签 | 用途 | 什么时候更新 |
 | --- | --- | --- |
-| `app-19.32.18` | 日常跟踪的程序，含前端、Python 服务、原生桥接库和运行依赖 | 通过检查的 `master` 推送 |
+| `app-19.32.18` | 跟踪兼容官方资源 19.32.18 的最新程序 | 通过检查的 `master` 推送 |
+| `app-v1.0.0` | 按 COCHelper 程序版本指定镜像，首版为 1.0.0 | 每个新版本有自己的标签 |
 | `app-<40 位提交号>` | 同一个程序镜像的提交标签，用于指定版本 | 随程序一起发布 |
 | `runtime-19.32.18-40f9ae7c7bb4` | 资源导入器和已验证的 ZIP，含数据库、美术、API 34 文件、x86-64 运行库和适配层 | 首次迁移或资源版本变更时单独发布 |
 
@@ -50,7 +51,7 @@ docker compose -f compose.hub.yaml -f compose.dev.yaml up -d --wait --wait-timeo
 docker compose -f compose.hub.yaml -f compose.dev.yaml restart viewer
 ```
 
-**要只更新程序**，运行下面两条命令。开发模式下保留两个 `-f`，以便继续使用本地代码。要指定程序版本，预先设置 `export COCHELPER_APP_TAG=app-完整提交号`。恢复跟踪用 `unset COCHELPER_APP_TAG`。
+**要只更新程序**，运行下面两条命令。开发模式下保留两个 `-f`，以便继续使用本地代码。要指定程序版本，预先设置 `export COCHELPER_APP_TAG=app-v1.0.0` 或 `export COCHELPER_APP_TAG=app-完整提交号`。恢复跟踪用 `unset COCHELPER_APP_TAG`。
 
 ```sh
 docker compose -f compose.hub.yaml pull viewer
@@ -95,9 +96,13 @@ curl -fsS http://127.0.0.1:8795/health
 
 ## 在 GitHub 发布镜像
 
+程序版本从 [APP_VERSION_BASE](../APP_VERSION_BASE) 记录的 `1.0.0` 起算。每个 `master` 主线提交自动增加一个修订号，合并提交计一次，同一提交重复构建沿用原号。需要按项目安排开始新系列时，把基准改为更高的版本号，例如 `1.1.0`。发布使用完整 Git 历史和干净工作区，可用 `python3 -B tools/village-viewer/app_version.py --release` 核对。未提交的源码会标为 `-dev`，缺少完整历史或用开发挂载覆盖镜像时默认显示 `local`。
+
+在设置页或 `/health` 核对 `appVersion`（程序版本）和 `resourceVersion`（官方 APK 版本）。`revision` 指向程序提交，原生版保留原有的 `version` 和 `build` 资源标识。发布镜像不会直接更新正在运行的服务。
+
 [发布工作流](../.github/workflows/publish-app.yml)只在 `sundxfansky/coc_helper` 的 `master` 上发布。它通过短期 `GITHUB_TOKEN` 写入 GHCR，权限为 `contents: read` 和 `packages: write`。不需要 Docker Hub 凭据。请只给受信维护者修改工作流和推送到该分支的权限。
 
-首次迁移从原公开镜像的固定摘要取出 ZIP，核对完整 SHA-256 后，在只含导入脚本和 ZIP 的隔离目录中构建资源镜像。后续发布使用匿名 Compose 拉取，并核对 [资源镜像](https://github.com/users/sundxfansky/packages/container/coc_helper/1859553861?tag=runtime-19.32.18-40f9ae7c7bb4) 的摘要 `sha256:54878c0c5db02ee1d4945031f4020dfb4d9d9e80a38ee0042da6a25069260e58`。只有程序会重新构建和上传。程序镜像使用 NDK 28.2.13676358 从源码编译桥接库并校验哈希，因此即使原始 ZIP 内是旧版桥接库，容器也会使用修复了 TH19 驻军的版本。发布前会验证 Compose 启动、原生战斗、实时下兵、回放和 TH19 驻军，先推送提交标签，最后更新 `app-19.32.18`。发布后使用独立的空认证目录拉取两个镜像，检查提交标签与程序更新标签指向同一摘要。
+首次迁移从原公开镜像的固定摘要取出 ZIP，核对完整 SHA-256 后，在只含导入脚本和 ZIP 的隔离目录中构建资源镜像。后续发布使用匿名 Compose 拉取，并核对 [资源镜像](https://github.com/users/sundxfansky/packages/container/coc_helper/1859553861?tag=runtime-19.32.18-40f9ae7c7bb4) 的摘要 `sha256:54878c0c5db02ee1d4945031f4020dfb4d9d9e80a38ee0042da6a25069260e58`。只有程序会重新构建和上传。程序镜像使用 NDK 28.2.13676358 从源码编译桥接库并校验哈希，因此即使原始 ZIP 内是旧版桥接库，容器也会使用修复了 TH19 驻军的版本。发布前会验证 Compose 启动、原生战斗、实时下兵、回放和 TH19 驻军，先推送提交标签和程序版本标签，最后更新 `app-19.32.18`。发布后使用独立的空认证目录拉取两个镜像，检查提交标签、程序版本标签、兼容资源的更新标签指向同一份程序镜像。
 
 ### 手动发布到自己的 GHCR 仓库
 

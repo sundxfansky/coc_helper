@@ -69,7 +69,7 @@ class MessageError(ValueError):
         return tr(lang, self.key, **self.values)
 
 
-def index_page(lang, page="index.html", *, preview=False):
+def index_page(lang, page="index.html", *, preview=False, versions=None):
     # Scripts are served directly from disk. Read the matching markup and
     # shared fragments on each navigation, even on a long-lived local server.
     global STRINGS, _strings_version
@@ -80,6 +80,9 @@ def index_page(lang, page="index.html", *, preview=False):
         _strings_version = version
     labels = messages(lang)
     values = {key: escape(value) for key, value in labels.items()}
+    values.update(versions_hidden="" if versions else " hidden",
+                  program_number=escape(versions["appVersion"]) if versions else "",
+                  resource_number=escape(versions["resourceVersion"]) if versions else "")
     wordmark_main, wordmark_accent = values["app_title"].rsplit(" ", 1)
     values.update(lang=lang, preview_attribute=" data-preview" if preview else "",
                   wordmark_main=wordmark_main, wordmark_accent=wordmark_accent,

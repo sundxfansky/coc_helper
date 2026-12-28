@@ -6,12 +6,16 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 from tempfile import TemporaryDirectory
 
 import bundle
 
 ROOT = bundle.ROOT
+sys.path.insert(0, str(ROOT / "tools/village-viewer"))
+from app_version import source_version
+
 FOLDER = "COCHelper-VPS-19.32.18-amd64"
 ARCHIVE = FOLDER + ".tar"
 IMAGES = ("cochelper-viewer:19.32.18", "cochelper-gateway:19.32.18")
@@ -35,7 +39,10 @@ def export(target, *, build=True):
     runtime = bundle.regular(ROOT / bundle.NAME)
     bundle.require(not target.exists(), f"File exists: {target}. Choose a new --output path.")
     if build:
-        subprocess.run(["docker", "compose", "build", "viewer", "gateway"], cwd=ROOT, check=True)
+        identity = source_version()
+        subprocess.run(["docker", "compose", "build", "viewer", "gateway"], cwd=ROOT, check=True,
+                       env={**os.environ, "COCHELPER_APP_VERSION": identity["appVersion"],
+                            "COCHELPER_REVISION": identity["revision"]})
     with TemporaryDirectory(dir=target.parent) as tmp:
         work = Path(tmp)
         images = work / "images.tar.gz"

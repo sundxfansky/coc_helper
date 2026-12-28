@@ -133,6 +133,21 @@ esac
                     with self.assertRaises(ValueError):
                         vps_runtime.health()
 
+    def test_offline_build_stamps_the_same_app_version_as_the_source(self):
+        self.source.write_bytes(b"private zip")
+        identity = {"appVersion": "1.0.3", "revision": "a" * 40}
+        with (
+            patch.object(pack_vps, "ROOT", self.root),
+            patch.object(pack_vps, "source_version", return_value=identity),
+            patch.object(pack_vps.subprocess, "run") as build,
+            patch.object(pack_vps, "save_images", side_effect=RuntimeError("stop before export")),
+            self.assertRaisesRegex(RuntimeError, "stop before export"),
+        ):
+            pack_vps.export(self.root / pack_vps.ARCHIVE)
+        env = build.call_args.kwargs["env"]
+        self.assertEqual(env["COCHELPER_APP_VERSION"], identity["appVersion"])
+        self.assertEqual(env["COCHELPER_REVISION"], identity["revision"])
+
     def test_private_export_allowlist_and_no_overwrite(self):
         self.source.write_bytes(b"private zip")
         (self.root / "tools/deploy").mkdir(parents=True)

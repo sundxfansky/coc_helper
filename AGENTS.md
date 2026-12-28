@@ -4,6 +4,7 @@
 
 ## 入口与目录
 
+- 程序版本由项目自行编号，从 `1.0.0` 开始，每次 `master` 主线提交自动递增末位。使用 `python3 -B tools/village-viewer/app_version.py` 查看，发布前用 `--release` 核对。仅在用户指定新版本系列时调整 `APP_VERSION_BASE`。资源版本跟随官方 APK，日常程序改动保留原资源版本。发布时核对 `/health` 的 `appVersion`、`resourceVersion` 和 `revision`。
 - `tools/game-data/` 处理数据表，`tools/clash-replay/` 负责原生回放，`tools/village-viewer/` 包含本地服务和前端。`macos/` 存放启动支持脚本与验证记录。
 - 环境已准备好时，`./启动国际服原生战斗.command --no-open` 使用 8795；`./启动国际服数据版.command` 使用 8796，数据版结果不是原生战果。不要为了测试停止已有服务或重建正在使用的运行环境。
 

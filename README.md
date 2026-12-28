@@ -14,7 +14,9 @@ Choose **Settings → Language → 简体中文 → Apply** to switch the viewer
 
 After a native battle on 8795, open **Replay Studio** to scrub the timeline, compare two attacks or edit a copy of the orders. The TH19 defensive troop fix requires the updated bridge. Older verified private bundles still run with their original bridge. Rebuild with NDK 28.2.13676358 to use the fix.
 
-The launchers check the build, Simplified Chinese, layout links and updated controls before reusing a server. The native launcher also checks the Replay Studio route. If the port is in use, wait for startup to finish. For an outdated COCHelper server, save your work, press **Ctrl+C** in its original terminal and launch again. Refreshing a tab does not update the server.
+Open **Settings** in native or data mode to see the app and resource versions. COCHelper starts at `1.0.0` and increments the patch number for each new commit on the first-parent history of `master`. The resource version follows the official APK, currently `19.32.18`. The `/health` endpoint reports `appVersion`, `resourceVersion` and the Git `revision`.
+
+The launchers check the app version, commit, resource build, Simplified Chinese, layout links and updated controls before reusing a server. The native launcher also checks the Replay Studio route. If the port is in use, wait for startup to finish. For an outdated COCHelper server, save your work, press **Ctrl+C** in its original terminal and launch again. Refreshing a tab does not update the server.
 
 ## Use the two Docker images locally
 
