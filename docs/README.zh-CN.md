@@ -18,7 +18,7 @@ docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 
 推送到 `master` 并通过测试后，GitHub Actions 会把程序发布到 GHCR。资源使用独立标签，更新程序时复用。Docker Hub 已暂停更新。从离线 VPS 安装首次接入时，可用 `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` 保留 ZIP、资源卷和网关。
 
-使用原版 `compose.hub.yaml` 的 Linux 服务器可按[双镜像部署的自动更新](docker-hub.md#双镜像部署的自动更新)启用后台检查。每 10 分钟检查一次 GHCR，有实时对局或排队时暂缓，保留原资源卷和配兵卷。切换版本时网页会短暂中断。
+要让 [Docker 容器自动更新](docker-hub.md#docker-容器自动更新)，把 [Compose 文件](../compose.updater.yaml) 和[更新脚本](../tools/deploy/hub_vps.py) 按原路径放进现有 Linux 部署目录，在该目录执行 `docker compose -f compose.updater.yaml up -d --build`。独立容器启动时立即检查 GHCR，以后每 10 分钟检查一次。对战和排队期间暂缓，保留资源卷和配兵卷。切换时网页会短暂中断。更新器有 Docker 管理权限，只在可信服务器上启用。已启用旧版 systemd 更新服务时请先停用旧服务。
 
 ### 多人共用 Docker 版
 

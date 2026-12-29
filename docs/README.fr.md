@@ -34,7 +34,7 @@ Ouvre [le village](http://127.0.0.1:8795/?lang=fr). Si le port est occupé, exé
 
 Après validation des tests sur `master`, GitHub Actions publie le programme sur GHCR. Les mises à jour réutilisent les ressources vérifiées, qui ont leur propre étiquette. Les publications sur Docker Hub sont suspendues. Pour migrer une première fois depuis une installation hors ligne sur un VPS, `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` conserve le ZIP, le volume et la passerelle.
 
-Pour suivre les nouvelles versions sur un serveur Linux qui utilise le fichier `compose.hub.yaml` d’origine, consulte le [guide de mise à jour](docker-hub.md#双镜像部署的自动更新). Le service facultatif vérifie GHCR toutes les dix minutes. Il attend la fin des combats en direct et de la file d’attente, puis conserve les deux volumes lors de la mise à jour. Le changement de version interrompt brièvement l’accès au serveur de jeu.
+Pour [automatiser les mises à jour dans Docker](docker-hub.md#docker-容器自动更新), installe le [fichier Compose](../compose.updater.yaml) et le [script](../tools/deploy/hub_vps.py) dans le dossier du déploiement Linux existant, puis exécute `docker compose -f compose.updater.yaml up -d --build` depuis ce dossier. Ce conteneur distinct vérifie GHCR au démarrage puis toutes les dix minutes. Il attend la fin des combats en direct et de la file d’attente et conserve les deux volumes. Le changement de version interrompt brièvement le service. Le conteneur a accès au démon Docker. Réserve-le à un hôte de confiance et désactive d’abord l’ancien service systemd s’il est actif.
 
 ### Partager le serveur Docker
 

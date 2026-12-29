@@ -4,6 +4,9 @@ import base64
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import call, patch
@@ -140,6 +143,148 @@ class StandaloneUpdates(unittest.TestCase):
             self.health.side_effect = OSError("viewer unavailable")
             deploy.transaction("update")
             recover.assert_called_once()
+
+
+class DockerUpdater(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(installation())
+        self.enterContext(patch.multiple(deploy, PROJECT="cochelper", HUB_MODE=False,
+                                         BASE=Path("compose.yaml"), OVERLAY=Path("compose.override.yaml")))
+        self.enterContext(patch.dict(os.environ, clear=True))
+        self.enterContext(patch.object(sys, "argv", ["hub_vps.py", "--docker", "watch"]))
+        self.enterContext(patch("builtins.print"))
+        self.hub = Path("site.yaml")
+        self.hub.write_bytes((images.ROOT / "compose.hub.yaml").read_bytes())
+        self.labels = {
+            "com.docker.compose.project.working_dir": str(Path.cwd()),
+            "com.docker.compose.project": "my-village",
+            "com.docker.compose.project.config_files": str(self.hub.absolute()),
+        }
+        self.viewers = "viewer-id"
+        self.enterContext(patch.object(deploy, "run", side_effect=self.inspect))
+
+    def inspect(self, *args):
+        if args[:3] == ("docker", "ps", "-a"):
+            self.assertIn("label=com.docker.compose.service=viewer", args)
+            self.assertIn("label=com.docker.compose.project.working_dir=" + str(Path.cwd()), args)
+            return self.viewers
+        if args[:2] == ("docker", "inspect") and args[-1] == "viewer-id":
+            return json.dumps(self.labels)
+        self.fail(f"Unexpected command {args}")
+
+    def test_automatic_first_adoption_then_periodic_update(self):
+        def simulate(action, repo, source):
+            if action == "migrate":
+                deploy.STATE.write_text("{}")
+
+        os.environ.update(DOCKER_HOST="tcp://wrong", COCHELPER_APP_TAG="custom", COMPOSE_PROJECT_NAME="wrong")
+        with patch.object(deploy, "transaction", side_effect=simulate) as transaction, \
+                patch.object(deploy.time, "sleep", side_effect=[None, StopIteration]) as sleep, \
+                self.assertRaises(StopIteration):
+            deploy.main()
+        self.assertEqual(transaction.call_args_list, [call("migrate", deploy.HUB_REPO, deploy.INSTALLED),
+                                                       call("update", deploy.HUB_REPO, None)])
+        self.assertEqual(sleep.call_args_list, [call(600), call(600)])
+        self.assertTrue(deploy.HUB_MODE)
+        self.assertEqual((deploy.PROJECT, deploy.BASE), ("my-village", self.hub))
+        self.assertNotIn("DOCKER_HOST", os.environ)
+        self.assertNotIn("COCHELPER_APP_TAG", os.environ)
+        self.assertNotIn("COMPOSE_PROJECT_NAME", os.environ)
+
+    def test_initially_busy_or_unreachable_is_retried(self):
+        os.environ["COCHELPER_UPDATE_INTERVAL"] = "90"
+        with patch.object(deploy, "transaction", side_effect=[ValueError("busy"), OSError("offline"), None]) as op, \
+                patch.object(deploy.time, "sleep", side_effect=[None, None, StopIteration]) as sleep, \
+                self.assertRaises(StopIteration):
+            deploy.main()
+        self.assertEqual(op.call_args_list, [call("migrate", deploy.HUB_REPO, deploy.INSTALLED)] * 3)
+        self.assertEqual(sleep.call_args_list, [call(90)] * 3)
+
+    def test_existing_offline_installation_does_not_reenter_migration(self):
+        deploy.BASE.write_bytes((images.ROOT / deploy.BASE).read_bytes())
+        self.labels["com.docker.compose.project"] = "cochelper"
+        self.labels["com.docker.compose.project.config_files"] = f"{deploy.BASE.absolute()},{deploy.OVERLAY.absolute()}"
+        deploy.STATE.write_text("{}")
+        with patch.object(deploy, "transaction") as op, patch.object(sys, "argv", ["cli", "--docker", "update"]):
+            deploy.main()
+        op.assert_called_once_with("update", deploy.HUB_REPO, None)
+        self.assertFalse(deploy.HUB_MODE)
+
+    def test_never_adopt_for_status_or_rollback(self):
+        for action in ("status", "retry", "rollback"):
+            with self.subTest(action=action), patch.object(deploy, "transaction") as op, \
+                    patch.object(sys, "argv", ["cli", "--docker", action]):
+                deploy.main()
+            op.assert_called_once_with(action, deploy.HUB_REPO, None)
+            self.assertFalse(deploy.STATE.exists())
+
+    def test_ambiguous_directory_custom_files_and_wrong_projects_are_left_alone(self):
+        for self.viewers in ("", "one\ntwo"):
+            with self.assertRaises(ValueError):
+                deploy.select_docker_project()
+        self.viewers = "viewer-id"
+        for path in ("/other/site.yaml", str(Path.cwd() / "custom.yaml"),
+                     f"{self.hub.absolute()},{Path.cwd() / 'compose.dev.yaml'}"):
+            with patch.dict(self.labels, {"com.docker.compose.project.config_files": path}), \
+                    self.assertRaises(ValueError):
+                deploy.select_docker_project()
+        Path(".env").touch()
+        with self.assertRaisesRegex(ValueError, "without .env"):
+            deploy.select_docker_project()
+        self.assertFalse(deploy.STATE.exists())
+
+    def test_missing_viewer_recovery_requires_a_pending_switch(self):
+        self.viewers = ""
+        state = {"hub_project": "my-village", "hub_file": str(self.hub)}
+        deploy.save(state)
+        with self.assertRaisesRegex(ValueError, "original viewer"):
+            deploy.select_docker_project()
+        deploy.save(dict(state, pending=TARGET))
+        deploy.select_docker_project()
+        self.assertEqual((deploy.PROJECT, deploy.BASE), ("my-village", self.hub))
+
+    def test_reject_invalid_interval_and_manual_source_changes(self):
+        with patch("sys.stderr"), patch.object(deploy, "transaction") as op:
+            for value in ("0", "59", "86401", "-1", "5m", "1.1"):
+                with patch.dict(os.environ, COCHELPER_UPDATE_INTERVAL=value), self.assertRaises(SystemExit):
+                    deploy.main()
+            for arg in ("--repository=developer/demo", "--project=other", "--hub-compose=other.yaml"):
+                with patch.object(sys, "argv", ["cli", "--docker", "watch", arg]), self.assertRaises(SystemExit):
+                    deploy.main()
+            op.assert_not_called()
+
+
+@unittest.skipUnless(shutil.which("docker"), "Requires Docker Compose CLI")
+class UpdaterCompose(unittest.TestCase):
+    def test_only_standalone_updater_receives_daemon_access(self):
+        if subprocess.run(["docker", "compose", "version"], capture_output=True).returncode:
+            self.skipTest("Compose plugin unavailable")
+
+        def config(name):
+            env = {key: value for key, value in os.environ.items()
+                   if not key.startswith(("COMPOSE_", "COCHELPER_"))}
+            env["PWD"] = str(images.ROOT)
+            return json.loads(subprocess.check_output(
+                ["docker", "compose", "-f", name, "config", "--format", "json"],
+                cwd=images.ROOT, env=env, text=True, timeout=30))
+
+        project = config("compose.updater.yaml")
+        self.assertEqual(project["name"], "cochelper-updater")
+        self.assertEqual(list(project["services"]), ["updater"])
+        service = project["services"]["updater"]
+        self.assertEqual(service["restart"], "unless-stopped")
+        self.assertEqual(service["environment"]["COCHELPER_UPDATE_INTERVAL"], "600")
+        self.assertEqual(service["working_dir"], str(images.ROOT))
+        self.assertTrue(service["read_only"])
+        self.assertFalse(service.get("privileged"))
+        self.assertFalse(service.get("ports"))
+        socket = "/var/run/docker.sock"
+        self.assertEqual({v["source"]: v["target"] for v in service["volumes"]},
+                         {socket: socket, str(images.ROOT): str(images.ROOT)})
+        for name in ("compose.hub.yaml", "compose.yaml"):
+            app = config(name)
+            self.assertNotEqual(project["name"], app["name"])
+            self.assertNotIn(socket, json.dumps(app))
 
 
 class Registry(unittest.TestCase):

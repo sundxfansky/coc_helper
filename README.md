@@ -34,7 +34,7 @@ Open [the viewer](http://127.0.0.1:8795/?lang=en). If needed, set `export COCHEL
 
 GitHub Actions publishes the program to GHCR after tests on `master`. The verified runtime has a separate tag and is reused across program updates. Docker Hub updates are paused. For a first migration from an offline VPS installation, use `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` to keep the existing ZIP, volume and gateway.
 
-To follow new releases automatically on a Linux server using the stock `compose.hub.yaml`, see [server updates](docs/docker-hub.md#双镜像部署的自动更新). The optional watcher checks GHCR every ten minutes, defers while live battles or queues are active and preserves both data volumes. A version switch briefly interrupts the viewer.
+For [automatic updates in Docker](docs/docker-hub.md#docker-容器自动更新), run `docker compose -f compose.updater.yaml up -d --build` from the existing Linux deployment directory after installing [the Compose file](compose.updater.yaml) and [the updater](tools/deploy/hub_vps.py). This separate container checks GHCR at startup and every ten minutes, waits for live battles and queues to clear, and preserves both data volumes. Switching versions briefly interrupts the viewer. Only enable this on a trusted host. The updater has Docker daemon access. Run one updater per site and stop any previous systemd watcher first.
 
 ### Sharing a Docker viewer
 

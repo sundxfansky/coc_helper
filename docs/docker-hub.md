@@ -51,7 +51,7 @@ docker compose -f compose.hub.yaml -f compose.dev.yaml up -d --wait --wait-timeo
 docker compose -f compose.hub.yaml -f compose.dev.yaml restart viewer
 ```
 
-**要只更新程序**，运行下面两条命令。开发模式下保留两个 `-f`，以便继续使用本地代码。要指定程序版本，预先设置 `export COCHELPER_APP_TAG=app-v1.0.0` 或 `export COCHELPER_APP_TAG=app-完整提交号`。恢复跟踪用 `unset COCHELPER_APP_TAG`。
+**要只更新程序**，尚未启用自动更新时运行下面两条命令。已接入[容器更新器](#docker-容器自动更新)的站点用下方的 `updater update` 命令，避免绕过已保存的镜像版本。开发模式下保留两个 `-f`，以便继续使用本地代码。要指定程序版本，预先设置 `export COCHELPER_APP_TAG=app-v1.0.0` 或 `export COCHELPER_APP_TAG=app-完整提交号`。恢复跟踪用 `unset COCHELPER_APP_TAG`。
 
 ```sh
 docker compose -f compose.hub.yaml pull viewer
@@ -126,7 +126,56 @@ python3 -B tools/deploy/images.py push-runtime "$COCHELPER_REPOSITORY" --use-doc
 
 同时发布两个镜像时可用 `push-release`，它按资源、程序提交、程序更新标签的顺序推送。Docker 虚拟机离线时，可安装 [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) 并加 `--via-crane`，预留约 1 GiB 临时空间。`--visibility` 和 `--create-public` 仅供旧的 Docker Hub 手动发布流程使用。
 
+## Docker 容器自动更新
+
+Linux 部署可单独启动 `cochelper-updater` 项目。推送到 `master` 后，GitHub Actions 通过测试并发布新版。更新容器在启动时和之后每 10 分钟拉取一次 `ghcr.io/sundxfansky/coc_helper:app-19.32.18`。镜像摘要相同时保持原站点运行。发现新版本后只重建 `viewer`，保留配兵卷、资源卷、原端口和实时对战名额。无需在宿主机上安装 Python、Git 或定时服务。
+
+**适用范围**　使用本机 Docker Engine、支持内联 Dockerfile 的 Compose 和独立部署目录。支持原版 [compose.hub.yaml](../compose.hub.yaml) 和带网关的原版离线 VPS 安装，端口为 `127.0.0.1:8795`。新站点先按[首次启动](#立即运行和本地开发)运行网站。已使用 systemd 或前台 `watch` 时，等升级结束再停用旧更新器，保留原有状态文件。开发挂载、自定义覆盖、`.env`、固定版本或第三方镜像需要先检查配置。
+
+**权限**　更新器通过宿主机网络访问本机 8795，使用 Docker 套接字和可写部署目录。能控制 Docker 守护进程的程序具有很高的宿主机权限，详见 [Docker 安全说明](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)。仅在可信的 Linux 主机上使用受信版本的配置和代码。使用管理员独占写入的部署目录，不要在根目录或用户主目录运行。网页容器没有挂载套接字。更新器不监听端口，也不自动替换自己的代码。
+
+**首次启用**　在原来启动网站的目录执行。先保存重要回放，确认本机健康检查返回当前版本且对战和排队均已结束。旧版离线包可能缺少 `liveBusy` 字段。若本机请求失败，请先检查原容器和网关。用 `docker compose ls -a` 查看已有项目和配置路径。
+
+```sh
+curl --noproxy '*' -fsS http://127.0.0.1:8795/health
+```
+
+源码检出已含 [compose.updater.yaml](../compose.updater.yaml) 和 [tools/deploy/hub_vps.py](../tools/deploy/hub_vps.py)。仅部署镜像的服务器可以在原目录下载这两个文件。请先核对来源，已有文件时跳过下载。
+
+```sh
+(
+  set -eu
+  base=https://raw.githubusercontent.com/sundxfansky/coc_helper/master
+  test ! -e compose.updater.yaml && test ! -e tools/deploy/hub_vps.py || exit 1
+  mkdir -p tools/deploy
+  curl -fsSL "$base/compose.updater.yaml" -o compose.updater.yaml
+  curl -fsSL "$base/tools/deploy/hub_vps.py" -o tools/deploy/hub_vps.py
+)
+```
+
+以下命令单独启动更新器。请勿把更新器文件和网站文件叠加在同一条 Compose 命令中。首次构建会获取两份固定摘要的官方基础镜像，从中复制 Docker 客户端和 Compose 插件。启动后可退出 SSH，Docker 重启时也会恢复更新器，手动停止的实例除外。
+
+```sh
+docker compose -f compose.updater.yaml up -d --build
+docker compose -f compose.updater.yaml logs -f --tail 30
+```
+
+看到 `Verified` 或 `Already running` 后按 Ctrl+C 退出日志。再次检查 `/health` 中的 `appVersion`、`resourceVersion` 和 `revision`。更新时页面会短暂中断。检测到实时对战或排队时跳过本轮。若切换后容器、提交号或页面检查失败，更新器会尝试恢复上一版并屏蔽失败的摘要。`Update deferred` 表示本轮未完成，查看同一条日志中的原因。
+
+| 操作 | 在原部署目录执行 |
+| --- | --- |
+| 查询当前版本和更新状态 | `docker compose -f compose.updater.yaml run --rm updater status` |
+| 立即检查 | `docker compose -f compose.updater.yaml run --rm updater update` |
+| 回退并暂时跳过刚撤下的版本 | `docker compose -f compose.updater.yaml run --rm updater rollback` |
+| 修复问题后重试已屏蔽的版本 | `docker compose -f compose.updater.yaml run --rm updater retry` |
+| 停止自动检查，保留当前站点 | `docker compose -f compose.updater.yaml stop` |
+| 重新开启 | `docker compose -f compose.updater.yaml start` |
+
+调整间隔时可执行 `COCHELPER_UPDATE_INTERVAL=300 docker compose -f compose.updater.yaml up -d`，允许 60 到 86400 秒。仅升级更新器本身时，核对并替换上述两个文件，再执行带 `--build` 的启动命令。保留部署目录中的 `.cochelper-hub.json` 和自动生成的覆盖文件。双镜像站点手动重建时同时指定 `-f compose.hub.yaml -f .cochelper-viewer.yaml`，离线站点保留 `compose.override.yaml`。不要用 `down -v` 删除配兵和资源卷。
+
 ## 双镜像部署的自动更新
+
+本节供选择在宿主机直接运行 Python 的服务器使用。已启用 Docker 更新器时可跳过。
 
 GitHub Actions 发布程序镜像，服务器需要单独启用检查。此方式适用于 Linux 上用原版 [compose.hub.yaml](../compose.hub.yaml) 直接启动的服务，默认项目名 `cochelper-local`，本机端口 `127.0.0.1:8795`，程序跟踪 `ghcr.io/sundxfansky/coc_helper:app-19.32.18`。使用离线安装包和网关时，请跳到[离线安装](#把已安装的-vps-接入更新)。
 

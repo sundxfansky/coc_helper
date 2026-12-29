@@ -56,6 +56,39 @@ def select_hub_project(filename, project):
     HUB_MODE = True
 
 
+def select_docker_project():
+    """Resolve the installed project from Compose's own labels, before the first pull."""
+    directory = str(Path.cwd())
+    require(directory not in ("/", "/root", "/home", "/tmp") and read(Path(".env")) is None,
+            "Use a dedicated installation directory without .env")
+    prefix = "com.docker.compose."
+    viewers = run("docker", "ps", "-a", "--filter", f"label={prefix}project.working_dir={directory}",
+                  "--filter", f"label={prefix}service=viewer", "--format", "{{.ID}}").splitlines()
+    if not viewers:
+        # A power loss during 'compose up' can leave no viewer to inspect.
+        state = json.loads(read(STATE) or "{}")
+        require(state.get("pending"), "Start the original viewer first in this directory")
+        if state.get("hub_project"):
+            select_hub_project(state.get("hub_file", "compose.hub.yaml"), state["hub_project"])
+        return
+    require(len(viewers) == 1, "Multiple viewers in this directory; cannot choose a project")
+    labels = json.loads(run("docker", "inspect", "-f", "{{json .Config.Labels}}", viewers[0]))
+    project = labels[prefix + "project"]
+    files = labels[prefix + "project.config_files"].split(",")
+    base = Path(files[0])
+    require(base.parent == Path.cwd() and labels[prefix + "project.working_dir"] == directory,
+            "Viewer belongs to another Compose directory")
+    source = checksum(read(Path(base.name)) or "")
+    if source == HUB_COMPOSE:
+        require(files[1:] in ([], [str(Path.cwd() / ".cochelper-viewer.yaml")]),
+                "Unexpected Compose override; keeping the running configuration")
+        select_hub_project(base.name, project)
+    else:
+        require(source in BASE_COMPOSE_DIGESTS and project == "cochelper" and base.name == "compose.yaml"
+                and files[1:] in ([], [str(Path.cwd() / "compose.override.yaml")]),
+                "Unsupported offline project or Compose override")
+
+
 def compose(*args, overlay=False):
     files = ["-f", str(BASE)]
     if overlay and OVERLAY.exists():
@@ -315,7 +348,7 @@ def adopt_hub_project(container):
     keep_local(current["image"])
     state = {"repository": HUB_REPO, "current": current, "previous": None,
              "runtime_source": INSTALLED, "resources": INSTALLED, "hub_project": PROJECT,
-             "hub_slots": os.environ["COCHELPER_LIVE_SLOTS"]}
+             "hub_slots": os.environ["COCHELPER_LIVE_SLOTS"], "hub_file": str(BASE)}
     write(OVERLAY, current["overlay"])
     save(state)
     return state
@@ -418,6 +451,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("migrate", "status", "update", "retry", "rollback", "watch"))
     parser.add_argument("--directory", type=Path, default=Path.cwd())
+    parser.add_argument("--docker", action="store_true", help="Run inside the dedicated Compose updater")
     parser.add_argument("--hub-compose", metavar="FILE", help="Standalone deployment using the original compose.hub.yaml")
     parser.add_argument("--project", help="Standalone Compose project name (default: cochelper-local)")
     parser.add_argument("--repository", help="Docker Hub or GHCR repository for initial migration")
@@ -428,6 +462,18 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     os.chdir(args.directory)
+    interval = 600
+    if args.docker:
+        if args.hub_compose or args.project or args.repository or args.runtime_source:
+            parser.error("The Docker updater detects the installed project and tracks only COCHelper GHCR")
+        period = os.environ.get("COCHELPER_UPDATE_INTERVAL", "600")
+        if not re.fullmatch("[0-9]{1,5}", period) or not 60 <= int(period) <= 86400:
+            parser.error("COCHELPER_UPDATE_INTERVAL must be 60 to 86400 seconds")
+        interval = int(period)
+        args.repository = HUB_REPO
+        for key in tuple(os.environ):
+            if key.startswith(("DOCKER_", "COCHELPER_", "COMPOSE_")) and key != "DOCKER_CONFIG":
+                os.environ.pop(key)
     for key in ("COMPOSE_FILE", "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES"):
         os.environ.pop(key, None)
     if args.hub_compose:
@@ -439,18 +485,29 @@ def main():
     elif args.project:
         parser.error("--project requires --hub-compose")
     watching = args.action == "watch"
+    selected = not args.docker
     while True:
         try:
+            if not selected:
+                select_docker_project()
+                selected = True
+                if watching:
+                    print(f"Watching {PROJECT} ({BASE}) via {HUB_REPO}:{APP} every {interval}s",
+                          file=sys.stderr, flush=True)
             with BASE.open() as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                transaction("update" if watching else args.action, args.repository, args.runtime_source)
+                action = "update" if watching else args.action
+                source = args.runtime_source
+                if args.docker and not STATE.exists() and action in ("update", "migrate"):
+                    action, source = "migrate", INSTALLED
+                transaction(action, args.repository, source)
         except (KeyError, ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
             if not watching:
                 raise SystemExit(str(error))
             print("Update deferred:", error, file=sys.stderr, flush=True)
         if not watching:
             return
-        time.sleep(600)
+        time.sleep(interval)
 
 
 if __name__ == "__main__":

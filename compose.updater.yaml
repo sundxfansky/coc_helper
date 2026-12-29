@@ -1,0 +1,43 @@
+# Start this separate project from the directory of the running Linux installation.
+# Never give the web service access to the Docker daemon.
+name: cochelper-updater
+services:
+  updater:
+    # Run the management tools on the host CPU. Only the game images require amd64.
+    build:
+      context: ./tools/deploy
+      dockerfile_inline: |
+        FROM docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS cli
+        FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+        COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
+        COPY --from=cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
+        COPY hub_vps.py /usr/local/lib/cochelper-updater.py
+        ENTRYPOINT ["python3", "-I", "-B", "-u", "/usr/local/lib/cochelper-updater.py", "--docker"]
+        CMD ["watch"]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges=true]
+    tmpfs:
+      - /tmp:mode=1777,nosuid,nodev,noexec,size=32m
+    environment:
+      HOME: /tmp
+      DOCKER_CONFIG: /tmp/docker
+      COCHELPER_UPDATE_INTERVAL: ${COCHELPER_UPDATE_INTERVAL:-600}
+    # Probe the same loopback endpoint as the reverse proxy, including the offline gateway.
+    network_mode: host
+    working_dir: ${PWD:?Run from the COCHelper installation directory}
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind: {create_host_path: false}
+      # Compose must see the original absolute paths, project, lock and transaction journal.
+      - type: bind
+        source: .
+        target: ${PWD:?Run from the COCHelper installation directory}
+        bind: {create_host_path: false}
+    logging:
+      driver: json-file
+      options: {max-size: "2m", max-file: "3"}
