@@ -22,9 +22,18 @@ INSTALLED = "installed"
 BASE = Path("compose.yaml")
 OVERLAY = Path("compose.override.yaml")
 STATE = Path(".cochelper-hub.json")
+PROJECT = "cochelper"
+HUB_MODE = False
+HUB_COMPOSE = "430f5391ef0c86666900311e69b232711b91c839481919c9f6e84a1ddb8f8dbc"
+HUB_REPO = "ghcr.io/sundxfansky/coc_helper"
 # Only the stand-alone 9c52535 update may be replaced during adoption.
 UI_PATCH = "45e4210ef29f63b42a7fd124e23c3c170e31589c67cda1ec5155a7a7446f57b8"
-BASE_COMPOSE = "1ebc3f3b0db1697622beca168bbf4bc841729a43702ca9227dd804a43345371a"
+# Keep the original offline installer and the one with build-time app metadata.
+# Never accept a locally modified project just because it has the same service names.
+BASE_COMPOSE_DIGESTS = {
+    "1ebc3f3b0db1697622beca168bbf4bc841729a43702ca9227dd804a43345371a",
+    "86b4762f8852a359a61bf36433a8c088fbb8d796573f9c559ea5ec0da87645c3",
+}
 LOCAL = build_opener(ProxyHandler({}))
 
 
@@ -37,11 +46,21 @@ def run(*args, timeout=120):
     return subprocess.check_output(args, text=True, timeout=timeout, stdin=subprocess.DEVNULL).strip()
 
 
+def select_hub_project(filename, project):
+    """Opt in to the standalone two-image Compose installation, never guess a directory."""
+    global BASE, OVERLAY, PROJECT, HUB_MODE
+    require(re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.ya?ml", filename), "Invalid Compose file name")
+    require(re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project), "Invalid Compose project name")
+    BASE, PROJECT = Path(filename), project
+    OVERLAY = Path(".cochelper-viewer.yaml")
+    HUB_MODE = True
+
+
 def compose(*args, overlay=False):
     files = ["-f", str(BASE)]
     if overlay and OVERLAY.exists():
         files.extend(["-f", str(OVERLAY)])
-    return run("docker", "compose", "-p", "cochelper", *files, *args, timeout=300)
+    return run("docker", "compose", "-p", PROJECT, *files, *args, timeout=300)
 
 
 def read(path):
@@ -149,6 +168,8 @@ def verify_volume(resources):
 
 
 def overlay(app, resources):
+    if HUB_MODE:
+        return f"# Managed by hub_vps.py\nservices:\n  viewer:\n    image: {app}\n"
     # The original gateway and both named volumes keep their project identity.
     prepare = "" if resources == INSTALLED else f"""  prepare:
     image: {resources}
@@ -244,9 +265,68 @@ def first_state(repo):
     return {"repository": check_repo(repo), "current": {"overlay": old}, "previous": None}
 
 
+def check_hub_project():
+    """Validate the active service and both existing mounts before pinning any image."""
+    require(checksum(read(BASE) or "") == HUB_COMPOSE, "Unsupported standalone Compose configuration")
+    viewer = compose("ps", "-a", "-q", "viewer")
+    if not viewer:
+        # A terminated Compose recreate can leave only the volumes and pending journal.
+        journal = json.loads(read(STATE) or "{}")
+        require(journal.get("pending") and journal.get("hub_project") == PROJECT, "No installed viewer")
+        configure_slots(journal["hub_slots"])
+        run("docker", "volume", "inspect", PROJECT + "_runtime", PROJECT + "_armies")
+        return None
+    container = json.loads(run("docker", "inspect", viewer))[0]
+    labels = container["Config"]["Labels"]
+    require(labels.get("com.docker.compose.project.working_dir") == str(Path.cwd())
+            and labels.get("com.docker.compose.project") == PROJECT
+            and labels.get("com.docker.compose.service") == "viewer",
+            "Unexpected standalone project")
+    files = labels.get("com.docker.compose.project.config_files", "").split(",")
+    require(files in ([str(BASE.absolute())], [str(BASE.absolute()), str(OVERLAY.absolute())]),
+            "Unexpected Compose override; keeping the running configuration")
+    require(container["HostConfig"]["PortBindings"] ==
+            {"8795/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8795"}]}, "Unexpected viewer port")
+    mounts = {(v.get("Name"), v["Destination"], v["RW"]) for v in container["Mounts"]}
+    require(mounts == {(PROJECT + "_runtime", "/data/local/tmp", False),
+                       (PROJECT + "_armies", "/app/extracts/derived/village-viewer/compositions-190032019", True)},
+            "Unexpected standalone viewer volumes")
+    slots = [v.split("=", 1)[1] for v in container["Config"]["Env"] if v.startswith("COCHELPER_LIVE_SLOTS=")]
+    require(len(slots) == 1, "Unknown live slot configuration")
+    configure_slots(slots[0])
+    return container
+
+
+def configure_slots(value):
+    require(isinstance(value, str) and re.fullmatch("[1-8]", value), "Invalid live slot count")
+    os.environ["COCHELPER_LIVE_SLOTS"] = value
+
+
+def adopt_hub_project(container):
+    """Make the currently running digest a rollback target before pulling the channel."""
+    require(container["Config"]["Image"] == HUB_REPO + ":" + APP, "Viewer is using a custom or pinned image")
+    metadata = json.loads(run("docker", "image", "inspect", container["Image"]))[0]
+    current = image_identity(metadata, HUB_REPO, "app")
+    info = health()
+    require(current["revision"] == info.get("revision"), "Running revision differs from the image")
+    require(info.get("liveBusy") is False, "Finish the live battle before first migration")
+    current["overlay"] = overlay(current["image"], INSTALLED)
+    require(read(OVERLAY) in (None, current["overlay"]), "Unmanaged viewer override")
+    keep_local(current["image"])
+    state = {"repository": HUB_REPO, "current": current, "previous": None,
+             "runtime_source": INSTALLED, "resources": INSTALLED, "hub_project": PROJECT,
+             "hub_slots": os.environ["COCHELPER_LIVE_SLOTS"]}
+    write(OVERLAY, current["overlay"])
+    save(state)
+    return state
+
+
 def check_project():
+    if HUB_MODE:
+        require(read(Path(".env")) is None, "Unexpected .env; keeping the running configuration")
+        return check_hub_project()
     source = read(BASE)
-    require(source and checksum(source) == BASE_COMPOSE, "Unsupported offline Compose configuration")
+    require(source and checksum(source) in BASE_COMPOSE_DIGESTS, "Unsupported offline Compose configuration")
     for path in (".env", "compose.override.yml", "docker-compose.override.yml", "docker-compose.override.yaml"):
         require(read(Path(path)) is None, "Unexpected " + path)
     gateway = compose("ps", "-q", "gateway")
@@ -257,13 +337,27 @@ def check_project():
 
 
 def transaction(action, repo=None, runtime_source=None):
-    check_project()
+    container = check_project()
     saved = read(STATE)
     require(saved or action == "migrate", "Run migrate once before enabling updates")
-    state = json.loads(saved) if saved else first_state(repo)
+    if HUB_MODE:
+        require(repo in (None, HUB_REPO) and runtime_source in (None, INSTALLED),
+                "Standalone updates only track the COCHelper GHCR app and reuse installed resources")
+        state = json.loads(saved) if saved else adopt_hub_project(container)
+        require(state.get("hub_project") == PROJECT and state.get("repository") == HUB_REPO
+                and state.get("resources") == INSTALLED, "Update state belongs to another project")
+        if container:
+            expected = {HUB_REPO + ":" + APP, state["current"]["image"]}
+            if state.get("pending"):
+                expected.add(state["pending"]["image"])
+            require(container["Config"]["Image"] in expected, "Unmanaged viewer image; no changes made")
+        state["hub_slots"] = os.environ["COCHELPER_LIVE_SLOTS"]
+    else:
+        state = json.loads(saved) if saved else first_state(repo)
+        require("hub_project" not in state, "Use --hub-compose for this installation")
     repository = check_repo(state["repository"])
     require(not repo or repo == repository, "Refusing a repository change")
-    source = state.get("runtime_source", repository) if saved else (runtime_source or repository)
+    source = state.get("runtime_source", repository if saved else runtime_source or repository)
     if source != INSTALLED:
         check_repo(source)
     require(not runtime_source or runtime_source == source, "Refusing a runtime source change")
@@ -275,6 +369,12 @@ def transaction(action, repo=None, runtime_source=None):
                           "health": health()}, ensure_ascii=False))
         return
     if "pending" in state:
+        try:
+            if health().get("liveBusy"):
+                print("Recovery deferred during a live battle", flush=True)
+                return
+        except (ValueError, OSError):
+            pass  # An unhealthy replacement is exactly what recovery handles.
         print("Recovering an interrupted update", flush=True)
         recover(state)
         return
@@ -318,6 +418,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("migrate", "status", "update", "retry", "rollback", "watch"))
     parser.add_argument("--directory", type=Path, default=Path.cwd())
+    parser.add_argument("--hub-compose", metavar="FILE", help="Standalone deployment using the original compose.hub.yaml")
+    parser.add_argument("--project", help="Standalone Compose project name (default: cochelper-local)")
     parser.add_argument("--repository", help="Docker Hub or GHCR repository for initial migration")
     runtime = parser.add_mutually_exclusive_group()
     runtime.add_argument("--runtime-repository", dest="runtime_source", help="Separate repository for resources")
@@ -328,13 +430,21 @@ def main():
     os.chdir(args.directory)
     for key in ("COMPOSE_FILE", "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES"):
         os.environ.pop(key, None)
+    if args.hub_compose:
+        select_hub_project(args.hub_compose, args.project or "cochelper-local")
+        # The stock file uses these variables for one-off developer overrides.
+        for key in tuple(os.environ):
+            if key.startswith("COCHELPER_"):
+                os.environ.pop(key)
+    elif args.project:
+        parser.error("--project requires --hub-compose")
     watching = args.action == "watch"
     while True:
         try:
             with BASE.open() as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 transaction("update" if watching else args.action, args.repository, args.runtime_source)
-        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+        except (KeyError, ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
             if not watching:
                 raise SystemExit(str(error))
             print("Update deferred:", error, file=sys.stderr, flush=True)

@@ -126,6 +126,26 @@ python3 -B tools/deploy/images.py push-runtime "$COCHELPER_REPOSITORY" --use-doc
 
 同时发布两个镜像时可用 `push-release`，它按资源、程序提交、程序更新标签的顺序推送。Docker 虚拟机离线时，可安装 [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) 并加 `--via-crane`，预留约 1 GiB 临时空间。`--visibility` 和 `--create-public` 仅供旧的 Docker Hub 手动发布流程使用。
 
+## 双镜像部署的自动更新
+
+GitHub Actions 发布程序镜像，服务器需要单独启用检查。此方式适用于 Linux 上用原版 [compose.hub.yaml](../compose.hub.yaml) 直接启动的服务，默认项目名 `cochelper-local`，本机端口 `127.0.0.1:8795`，程序跟踪 `ghcr.io/sundxfansky/coc_helper:app-19.32.18`。使用离线安装包和网关时，请跳到[离线安装](#把已安装的-vps-接入更新)。
+
+将同一版本的 [hub_vps.py](../tools/deploy/hub_vps.py) 和 [cochelper-update.service](../tools/deploy/cochelper-update.service) 放在服务器部署目录下。先保存重要回放，等待战斗和排队结束，再在该目录执行以下命令。示例使用 Python 3.9+ 和支持 `--wait` 的 Docker Compose。
+
+```sh
+python3 -I -B hub_vps.py migrate --hub-compose compose.hub.yaml
+python3 -I -B hub_vps.py status --hub-compose compose.hub.yaml
+```
+
+首次接入会保存当前镜像摘要，随即检查新版。工具从现有容器读取并发名额，保留原来的资源卷、配兵卷和端口。未通过项目、镜像、挂载或配置校验时不会替换现有容器。自定义 `.env`、多文件覆盖、开发目录挂载和手动固定版本需单独评估。若启动时指定了项目名，所有命令及服务的 `ExecStart` 都要追加 `--project 实际项目名`。重新命名过文件时，把参数换成实际文件名。
+
+确认 `pending` 为 `false`、`health.revision` 正确并能通过网站打开村庄后，选择一种方式持续检查。
+
+- 前台运行 `python3 -I -B hub_vps.py watch --hub-compose compose.hub.yaml`。
+- 使用 systemd 时，先在服务模板的副本里把 `ConditionPathExists` 和 `WorkingDirectory` 里的 `%h/COCHelper-VPS-19.32.18-amd64` 改为实际部署目录，将 `ExecStart` 改为 `/usr/bin/python3 -I -B hub_vps.py watch --hub-compose compose.hub.yaml`。模板使用 root，脚本和部署目录应由该账户管理。核对没有同名服务冲突后，按下方的 systemd 命令安装和启用。
+
+更新器启动时立即检查，以后每 10 分钟检查一次。实时对局或排队中会暂缓，切换时网页会短暂中断。验证失败会尝试恢复上一版并屏蔽失败的镜像摘要。手动使用下方操作表中的命令时也要追加 `--hub-compose compose.hub.yaml`。请保留 `.cochelper-hub.json` 和 `.cochelper-viewer.yaml`。直接用 Compose 重建时要同时指定 `-f compose.hub.yaml -f .cochelper-viewer.yaml`，否则会绕过已固定的程序版本。
+
 ## 把已安装的 VPS 接入更新
 
 适用于原版 `COCHelper-VPS-19.32.18-amd64` 离线安装，也兼容独立的 `9c52535` 前端补丁。原始的 `compose.yaml`、网关、配兵卷和资源卷必须保留。脚本遇到自定义配置会停下，先核对差异。使用 Python 3.9+ 和支持 [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value) 的 Docker Compose 2.24.4 或更高版本。

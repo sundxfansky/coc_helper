@@ -36,6 +36,112 @@ def installation():
             os.chdir(cwd)
 
 
+class StandaloneUpdates(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(installation())
+        self.enterContext(patch.multiple(deploy, PROJECT=deploy.PROJECT, HUB_MODE=False,
+                                         BASE=deploy.BASE, OVERLAY=deploy.OVERLAY))
+        self.enterContext(patch.dict(os.environ))
+        deploy.select_hub_project("compose.hub.yaml", "cochelper-local")
+        deploy.BASE.write_bytes((images.ROOT / deploy.BASE).read_bytes())
+        self.old = deploy.HUB_REPO + "@sha256:" + "a" * 64
+        self.latest = {"image": deploy.HUB_REPO + "@sha256:" + "b" * 64, "revision": "d" * 40}
+        self.labels = {
+            "com.docker.compose.project.working_dir": str(Path.cwd()),
+            "com.docker.compose.project": deploy.PROJECT,
+            "com.docker.compose.service": "viewer",
+            "com.docker.compose.project.config_files": str(deploy.BASE.absolute()),
+        }
+        self.viewer = {
+            "Image": "image-id",
+            "Config": {"Labels": self.labels, "Image": deploy.HUB_REPO + ":" + deploy.APP,
+                       "Env": ["COCHELPER_LIVE_SLOTS=3"]},
+            "HostConfig": {"PortBindings": {"8795/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8795"}]}},
+            "Mounts": [
+                {"Name": deploy.PROJECT + "_runtime", "Destination": "/data/local/tmp", "RW": False},
+                {"Name": deploy.PROJECT + "_armies", "RW": True,
+                 "Destination": "/app/extracts/derived/village-viewer/compositions-190032019"},
+            ],
+        }
+        self.image = dict(metadata(), RepoDigests=[self.old])
+        self.compose = self.enterContext(patch.object(deploy, "compose", return_value="viewer-id"))
+        self.enterContext(patch.object(deploy, "run", side_effect=self.inspect))
+        self.health = self.enterContext(patch.object(deploy, "health", return_value={"liveBusy": False, "revision": SHA}))
+        self.pull = self.enterContext(patch.object(deploy, "pull", return_value=self.latest))
+        self.keep = self.enterContext(patch.object(deploy, "keep_local"))
+        self.enterContext(patch.object(deploy, "confirm"))
+        self.enterContext(patch("builtins.print"))
+
+    def inspect(self, *args):
+        if args == ("docker", "inspect", "viewer-id"):
+            return json.dumps([self.viewer])
+        if args == ("docker", "image", "inspect", "image-id"):
+            return json.dumps([self.image])
+        self.fail(f"Unexpected command {args}")
+
+    def test_upgrade_pins_both_versions_and_keeps_mounts_and_capacity(self):
+        deploy.transaction("migrate")
+        self.keep.assert_any_call(self.old)
+        self.pull.assert_called_once_with(deploy.HUB_REPO, "app")
+        state = json.loads(deploy.STATE.read_text())
+        self.assertEqual(state["previous"]["image"], self.old)
+        self.assertEqual(state["runtime_source"], deploy.INSTALLED)
+        self.assertEqual(state["hub_slots"], "3")
+        self.assertEqual(os.environ["COCHELPER_LIVE_SLOTS"], "3")
+        self.assertEqual(state["current"]["image"], self.latest["image"])
+        override = deploy.OVERLAY.read_text()
+        self.assertIn(self.latest["image"], override)
+        self.assertNotIn("prepare:", override)
+        self.assertNotIn("volumes:", override)
+        self.compose.assert_any_call("up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait",
+                                     "--wait-timeout", "220", "viewer", overlay=True)
+        self.labels["com.docker.compose.project.config_files"] += "," + str(deploy.OVERLAY.absolute())
+        self.viewer["Config"]["Image"] = self.latest["image"]
+        self.health.return_value = {"liveBusy": False, "revision": self.latest["revision"]}
+        deploy.transaction("rollback")
+        self.assertIn(self.old, deploy.OVERLAY.read_text())
+        self.assertEqual(json.loads(deploy.STATE.read_text())["blocked"], self.latest["image"])
+
+    def test_no_op_migration_seeds_state_for_the_watcher_without_rebuilding(self):
+        self.pull.return_value = {"image": self.old, "revision": SHA}
+        deploy.transaction("migrate")
+        deploy.transaction("update")
+        self.assertTrue(deploy.STATE.exists())
+        self.assertTrue(deploy.OVERLAY.exists())
+        self.assertFalse(any(item.args[0] == "up" for item in self.compose.call_args_list))
+
+    def test_custom_or_busy_site_is_preserved(self):
+        for mapping, key, replacement in [
+            (self.viewer["Config"], "Image", deploy.HUB_REPO + ":app-v1.0.0"),
+            (self.viewer["Config"], "Env", ["COCHELPER_LIVE_SLOTS=9"]),
+            (self.viewer["Mounts"][0], "RW", True),
+            (self.viewer["HostConfig"], "PortBindings", {}),
+            (self.labels, "com.docker.compose.project.working_dir", "/other"),
+            (self.labels, "com.docker.compose.project.config_files", "compose.dev.yaml"),
+            (self.health.return_value, "liveBusy", True),
+            (self.health.return_value, "revision", "wrong"),
+        ]:
+            with self.subTest(key=key), patch.dict(mapping, {key: replacement}), self.assertRaises(ValueError):
+                deploy.transaction("migrate")
+        self.pull.assert_not_called()
+        self.keep.assert_not_called()
+        self.assertFalse(deploy.STATE.exists())
+        self.assertFalse(deploy.OVERLAY.exists())
+
+    def test_busy_session_defers_interrupted_recovery(self):
+        deploy.transaction("migrate")
+        state = json.loads(deploy.STATE.read_text())
+        state["pending"] = state["previous"]
+        deploy.save(state)
+        self.health.return_value["liveBusy"] = True
+        with patch.object(deploy, "recover") as recover:
+            deploy.transaction("update")
+            recover.assert_not_called()
+            self.health.side_effect = OSError("viewer unavailable")
+            deploy.transaction("update")
+            recover.assert_called_once()
+
+
 class Registry(unittest.TestCase):
     def test_only_curated_files_enter_private_build(self):
         with TemporaryDirectory() as temp:
@@ -450,6 +556,25 @@ class Registry(unittest.TestCase):
                 deploy.transaction("update")
                 self.assertEqual(pull.call_count, len(responses) - 1)
                 change.assert_not_called()
+
+    def test_offline_project_accepts_both_installers_and_rejects_custom_compose(self):
+        versioned = (images.ROOT / "compose.yaml").read_text()
+        original = versioned.replace(
+            "      args:\n"
+            "        APP_VERSION: ${COCHELPER_APP_VERSION:-local}\n"
+            "        REVISION: ${COCHELPER_REVISION:-local}\n", "")
+        self.assertNotEqual(original, versioned)
+        for source in (original, versioned):
+            with self.subTest(digest=deploy.checksum(source)), installation():
+                deploy.BASE.write_text(source)
+                labels = {"com.docker.compose.project.working_dir": str(Path.cwd())}
+                with patch.object(deploy, "compose", side_effect=["gateway", "127.0.0.1:8795"]), \
+                        patch.object(deploy, "run", return_value=json.dumps(labels)):
+                    deploy.check_project()
+                deploy.BASE.write_text(source.replace("127.0.0.1:8795", "0.0.0.0:8795"))
+                with patch.object(deploy, "compose") as compose, self.assertRaisesRegex(ValueError, "Unsupported"):
+                    deploy.check_project()
+                compose.assert_not_called()
 
     def test_first_migration_can_keep_offline_runtime_or_use_a_separate_repository(self):
         for source in (deploy.INSTALLED, "developer/resources", REPO):

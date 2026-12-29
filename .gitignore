@@ -44,4 +44,5 @@ __pycache__/
 # Private, machine-to-machine runtime bundle
 /COCHelper-Runtime-*.zip
 /.cochelper-hub.json
+/.cochelper-viewer.yaml
 /compose.override.yaml
