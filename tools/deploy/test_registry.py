@@ -13,6 +13,7 @@ from unittest.mock import call, patch
 
 import hub_vps as deploy
 import images
+import updater_tag
 
 
 REPO = "developer/cochelper"
@@ -243,6 +244,35 @@ class DockerUpdater(unittest.TestCase):
         deploy.select_docker_project()
         self.assertEqual((deploy.PROJECT, deploy.BASE), ("my-village", self.hub))
 
+    def test_stack_accepts_the_bundled_file_and_its_automatic_pin_only(self):
+        base = Path("compose.yaml")
+        base.write_bytes(updater_tag.STACK.read_bytes())
+        key = "com.docker.compose.project.config_files"
+        self.labels[key] = str(base.absolute())
+        with patch.object(deploy, "STACK_TEMPLATE", updater_tag.STACK):
+            deploy.select_docker_project()
+            self.assertEqual(deploy.BASE, base)
+            self.assertEqual(deploy.OVERLAY, Path("compose.override.yaml"))
+            self.labels[key] += "," + str(deploy.OVERLAY.absolute())
+            deploy.select_docker_project()
+            self.assertTrue(deploy.HUB_MODE)
+            with patch.dict(self.labels, {key: self.labels[key] + ",/tmp/other.yaml"}), \
+                    self.assertRaisesRegex(ValueError, "override"):
+                deploy.select_docker_project()
+            base.write_text(base.read_text().replace("127.0.0.1:8795", "0.0.0.0:8795"))
+            with patch.object(deploy, "compose") as compose, self.assertRaisesRegex(ValueError, "Unsupported"):
+                deploy.check_hub_project()
+            compose.assert_not_called()
+
+    def test_stack_recovery_preserves_the_default_pin_when_viewer_is_missing(self):
+        self.viewers = ""
+        Path("compose.yaml").write_bytes(updater_tag.STACK.read_bytes())
+        deploy.save({"hub_project": "my-village", "hub_file": "compose.yaml", "pending": TARGET})
+        with patch.object(deploy, "STACK_TEMPLATE", updater_tag.STACK):
+            deploy.select_docker_project()
+        self.assertTrue(deploy.HUB_MODE)
+        self.assertEqual((deploy.PROJECT, deploy.OVERLAY), ("my-village", Path("compose.override.yaml")))
+
     def test_reject_invalid_interval_and_manual_source_changes(self):
         with patch("sys.stderr"), patch.object(deploy, "transaction") as op:
             for value in ("0", "59", "86401", "-1", "5m", "1.1"):
@@ -256,7 +286,7 @@ class DockerUpdater(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("docker"), "Requires Docker Compose CLI")
 class UpdaterCompose(unittest.TestCase):
-    def test_only_standalone_updater_receives_daemon_access(self):
+    def test_only_updater_receives_daemon_access(self):
         if subprocess.run(["docker", "compose", "version"], capture_output=True).returncode:
             self.skipTest("Compose plugin unavailable")
 
@@ -286,8 +316,38 @@ class UpdaterCompose(unittest.TestCase):
             self.assertNotEqual(project["name"], app["name"])
             self.assertNotIn(socket, json.dumps(app))
 
+        stack = config("compose.all.yaml")
+        hub = config("compose.hub.yaml")
+        self.assertEqual(stack["name"], hub["name"])
+        self.assertEqual(stack["volumes"], hub["volumes"])
+        services = stack["services"]
+        self.assertEqual(set(services), {"prepare", "viewer", "updater"})
+        for name, container in services.items():
+            self.assertNotIn("build", container)
+            self.assertEqual(socket in json.dumps(container), name == "updater")
+            self.assertTrue(container["read_only"])
+            self.assertFalse(container.get("privileged"))
+        for name in ("prepare", "viewer"):
+            self.assertEqual(services[name]["volumes"], hub["services"][name]["volumes"])
+        self.assertEqual(services["viewer"]["ports"], hub["services"]["viewer"]["ports"])
+        self.assertEqual(services["viewer"]["image"], deploy.HUB_REPO + ":" + deploy.APP)
+        self.assertTrue(services["prepare"]["image"].startswith(deploy.HUB_REPO + ":" + deploy.RESOURCES + "@sha256:"))
+        self.assertEqual(services["viewer"]["depends_on"]["prepare"]["condition"], "service_completed_successfully")
+        self.assertEqual(services["updater"]["depends_on"]["viewer"]["condition"], "service_healthy")
+        self.assertEqual(services["updater"]["image"], deploy.HUB_REPO + ":" + updater_tag.tagged_stack()[0])
+        self.assertEqual(services["updater"]["restart"], "unless-stopped")
+        self.assertEqual(services["updater"]["environment"]["COCHELPER_UPDATE_INTERVAL"], "600")
+        self.assertEqual(services["updater"]["working_dir"], str(images.ROOT))
+        self.assertEqual(services["updater"]["volumes"], service["volumes"])
+        self.assertNotIn("ports", services["updater"])
+
 
 class Registry(unittest.TestCase):
+    def test_updater_reference_and_isolated_build_inputs(self):
+        self.assertEqual(updater_tag.tagged_stack()[1], updater_tag.STACK.read_bytes())
+        allowlist = images.ROOT / "tools/deploy/Dockerfile.updater.dockerignore"
+        self.assertEqual(allowlist.read_text().splitlines(), ["**", "!compose.all.yaml", "!tools/deploy/hub_vps.py"])
+
     def test_only_curated_files_enter_private_build(self):
         with TemporaryDirectory() as temp:
             stage = Path(temp) / "context"

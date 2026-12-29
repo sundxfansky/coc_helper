@@ -20,6 +20,24 @@ The launchers check the app version, commit, resource build, Simplified Chinese,
 
 **Live heroes on 8795.** Tap a portrait with a lightning bolt to use its ability. A living hero keeps a health bar after using the ability. For a greyed-out fallen hero, select [Revive](https://supercell.com/en/games/clashofclans/blog/release-notes/august-update-3/) and tap the pulsing portrait. The [Blizzard Axe](https://supercell.com/en/games/clashofclans/blog/news/fire-up-the-forge-its-time-for-the-craft-event/) has up to three uses. Its countdown includes the blizzard and the two seconds that follow. Older offline packages use the last observed position if the exact fall location is unavailable.
 
+## Start the viewer and automatic updates with one Compose file
+
+On a trusted Linux host with `linux/amd64` support, a local Docker Engine and Compose with `--wait`, install [compose.all.yaml](compose.all.yaml) as an administrator. Only the updater gets Docker socket access, which gives it control of the host. Use a fresh directory. For an existing site, check the [migration notes](docs/docker-hub.md#一份-compose-启动网站和自动更新) first and keep one updater per site.
+
+```sh
+(
+  set -eu
+  mkdir -m 700 /opt/cochelper-all
+  cd /opt/cochelper-all
+  curl -fsSL https://raw.githubusercontent.com/sundxfansky/coc_helper/master/compose.all.yaml -o compose.yaml
+  docker compose up -d --wait --wait-timeout 600
+  docker compose ps -a
+  curl --noproxy '*' -fsS http://127.0.0.1:8795/health
+)
+```
+
+Expect `prepare` to exit with code 0. The updater starts when `viewer` is healthy on `127.0.0.1:8795`. It checks GHCR every ten minutes and defers changes while live battles or queues are active. To see the update log, run `docker compose logs --tail 30 updater` in `/opt/cochelper-all`. Keep the generated version and state files.
+
 ## Use the two Docker images locally
 
 Download [compose.hub.yaml](compose.hub.yaml) to an empty directory or use it from this branch. Docker Compose pulls the [public app and runtime images on GHCR](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) for `linux/amd64`. You can start without an account, a local APK or a ZIP.
@@ -34,7 +52,7 @@ Open [the viewer](http://127.0.0.1:8795/?lang=en). If needed, set `export COCHEL
 
 GitHub Actions publishes the program to GHCR after tests on `master`. The verified runtime has a separate tag and is reused across program updates. Docker Hub updates are paused. For a first migration from an offline VPS installation, use `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` to keep the existing ZIP, volume and gateway.
 
-For [automatic updates in Docker](docs/docker-hub.md#docker-容器自动更新), run `docker compose -f compose.updater.yaml up -d --build` from the existing Linux deployment directory after installing [the Compose file](compose.updater.yaml) and [the updater](tools/deploy/hub_vps.py). This separate container checks GHCR at startup and every ten minutes, waits for live battles and queues to clear, and preserves both data volumes. Switching versions briefly interrupts the viewer. Only enable this on a trusted host. The updater has Docker daemon access. Run one updater per site and stop any previous systemd watcher first.
+For an existing site that only needs a [separate updater](docs/docker-hub.md#docker-容器自动更新), run `docker compose -f compose.updater.yaml up -d --build` from the existing Linux deployment directory after installing [the Compose file](compose.updater.yaml) and [the updater](tools/deploy/hub_vps.py). This separate container checks GHCR at startup and every ten minutes, waits for live battles and queues to clear, and preserves both data volumes. Switching versions briefly interrupts the viewer. Only enable this on a trusted host. The updater has Docker daemon access. Run one updater per site and stop any previous systemd watcher first.
 
 ### Sharing a Docker viewer
 

@@ -1,0 +1,72 @@
+# Linux: save this file as compose.yaml in a dedicated directory.
+# docker compose up -d --wait --wait-timeout 600
+name: cochelper-local
+
+x-common: &common
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges=true]
+  logging:
+    driver: json-file
+    options: {max-size: "5m", max-file: "3"}
+
+services:
+  prepare:
+    <<: *common
+    platform: linux/amd64
+    image: ghcr.io/sundxfansky/coc_helper:runtime-19.32.18-40f9ae7c7bb4@sha256:54878c0c5db02ee1d4945031f4020dfb4d9d9e80a38ee0042da6a25069260e58
+    network_mode: none
+    volumes:
+      - runtime:/data/local/tmp
+
+  viewer:
+    <<: *common
+    platform: linux/amd64
+    image: ghcr.io/sundxfansky/coc_helper:app-19.32.18
+    init: true
+    restart: unless-stopped
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8795:8795"
+    environment:
+      COCHELPER_LIVE_SLOTS: ${COCHELPER_LIVE_SLOTS:-2}
+    volumes:
+      - runtime:/data/local/tmp:ro
+      - armies:/app/extracts/derived/village-viewer/compositions-190032019
+    healthcheck:
+      test: ["CMD", "python", "tools/deploy/vps_runtime.py", "health"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      retries: 4
+
+  # Only this service can control Docker. Do not mount the socket in the viewer.
+  updater:
+    <<: *common
+    image: ghcr.io/sundxfansky/coc_helper:updater-a63a70fc2696a726
+    init: true
+    restart: unless-stopped
+    depends_on:
+      viewer:
+        condition: service_healthy
+    network_mode: host
+    working_dir: ${PWD:?Run from the COCHelper installation directory}
+    environment:
+      COCHELPER_UPDATE_INTERVAL: ${COCHELPER_UPDATE_INTERVAL:-600}
+    tmpfs:
+      - /tmp:mode=1777,nosuid,nodev,noexec,size=32m
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind: {create_host_path: false}
+      - type: bind
+        source: .
+        target: ${PWD:?Run from the COCHelper installation directory}
+        bind: {create_host_path: false}
+
+volumes:
+  runtime: {}
+  armies: {}

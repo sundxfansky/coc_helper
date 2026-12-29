@@ -38,6 +38,8 @@ jobs:
         run: |
           version=$(python -B tools/village-viewer/app_version.py --release)
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          updater=$(python -B tools/deploy/updater_tag.py)
+          echo "UPDATER=$updater" >> "$GITHUB_ENV"
           echo "COCHelper $version · resources 19.32.18 · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
       - name: Test the clean source checkout
         run: |
@@ -49,6 +51,9 @@ jobs:
           docker compose -f compose.hub.yaml config --images | sort > "$RUNNER_TEMP/cochelper-images"
           printf '%s\n' "$REPOSITORY:$APP" "$REPOSITORY:$RUNTIME" | diff -u - "$RUNNER_TEMP/cochelper-images"
           docker compose -f compose.hub.yaml -f compose.zip.yaml config -q
+          docker compose -f compose.all.yaml config --images | sort > "$RUNNER_TEMP/cochelper-stack-images"
+          printf '%s\n' "$REPOSITORY:$APP" "$REPOSITORY:$RUNTIME@$RUNTIME_DIGEST" "$REPOSITORY:$UPDATER" |
+            diff -u - "$RUNNER_TEMP/cochelper-stack-images"
           COCHELPER_REPOSITORY=local/test COCHELPER_RUNTIME_REPOSITORY=local/cochelper COCHELPER_RUNTIME_PULL_POLICY=never \
             docker compose -f compose.hub.yaml -f compose.dev.yaml config -q
       - name: Build the program and its pinned native adapter
@@ -93,7 +98,7 @@ jobs:
       - name: Show startup diagnostics
         if: failure()
         run: docker compose -f compose.hub.yaml logs --tail 40
-      - name: Publish the commit, app version and compatibility channel to GHCR
+      - name: Publish the standalone updater and the application tags to GHCR
         env:
           DOCKER_CONFIG: ${{ runner.temp }}/ghcr
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -102,12 +107,26 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           unset GHCR_TOKEN
           trap 'docker logout ghcr.io' EXIT
+          # Only the trusted manager needs host-native Docker clients. All stages use COPY only.
+          ref="$REPOSITORY:$UPDATER"
+          if ! docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
+            docker buildx create --name updater-builder --driver docker-container
+            docker buildx build --builder updater-builder --platform linux/amd64,linux/arm64 \
+              --provenance=false --network=none -f tools/deploy/Dockerfile.updater \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --tag "$ref" --push .
+          fi
+          docker buildx imagetools inspect "$ref" --raw | jq -e \
+            '([.manifests[].platform | select(.os == "linux") | .architecture] | sort) == ["amd64", "arm64"]'
           python -B tools/deploy/images.py push-app "$REPOSITORY" --use-docker-login
       - name: Verify public Compose pulls and all application tags without credentials
         env:
           DOCKER_CONFIG: ${{ runner.temp }}/anonymous
         run: |
           docker compose -f compose.hub.yaml pull --policy always
+          docker compose -f compose.all.yaml pull --policy always updater
+          docker run --rm --network none --read-only --cap-drop ALL "$REPOSITORY:$UPDATER" --help
+          docker run --rm --network none --read-only --cap-drop ALL --entrypoint docker "$REPOSITORY:$UPDATER" compose version
           docker pull --quiet --platform linux/amd64 "$REPOSITORY:app-$GITHUB_SHA"
           docker pull --quiet --platform linux/amd64 "$REPOSITORY:app-v$APP_VERSION"
           for tag in "$RUNTIME" "app-$GITHUB_SHA" "app-v$APP_VERSION" "$APP"; do

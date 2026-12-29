@@ -25,6 +25,8 @@ STATE = Path(".cochelper-hub.json")
 PROJECT = "cochelper"
 HUB_MODE = False
 HUB_COMPOSE = "430f5391ef0c86666900311e69b232711b91c839481919c9f6e84a1ddb8f8dbc"
+# This copy is baked into the dedicated updater, outside the host deployment mount.
+STACK_TEMPLATE = Path("/usr/local/lib/cochelper/compose.all.yaml")
 HUB_REPO = "ghcr.io/sundxfansky/coc_helper"
 # Only the stand-alone 9c52535 update may be replaced during adoption.
 UI_PATCH = "45e4210ef29f63b42a7fd124e23c3c170e31589c67cda1ec5155a7a7446f57b8"
@@ -46,13 +48,22 @@ def run(*args, timeout=120):
     return subprocess.check_output(args, text=True, timeout=timeout, stdin=subprocess.DEVNULL).strip()
 
 
+def hub_overlay(source):
+    """Only accept known configurations. Default Compose loads the stack pin on restart."""
+    if source == HUB_COMPOSE:
+        return Path(".cochelper-viewer.yaml")
+    if STACK_TEMPLATE.is_file() and source == checksum(STACK_TEMPLATE.read_text()):
+        return Path("compose.override.yaml")
+    return None
+
+
 def select_hub_project(filename, project):
     """Opt in to the standalone two-image Compose installation, never guess a directory."""
     global BASE, OVERLAY, PROJECT, HUB_MODE
     require(re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.ya?ml", filename), "Invalid Compose file name")
     require(re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project), "Invalid Compose project name")
     BASE, PROJECT = Path(filename), project
-    OVERLAY = Path(".cochelper-viewer.yaml")
+    OVERLAY = hub_overlay(checksum(read(BASE) or "")) or Path(".cochelper-viewer.yaml")
     HUB_MODE = True
 
 
@@ -79,8 +90,9 @@ def select_docker_project():
     require(base.parent == Path.cwd() and labels[prefix + "project.working_dir"] == directory,
             "Viewer belongs to another Compose directory")
     source = checksum(read(Path(base.name)) or "")
-    if source == HUB_COMPOSE:
-        require(files[1:] in ([], [str(Path.cwd() / ".cochelper-viewer.yaml")]),
+    pin = hub_overlay(source)
+    if pin:
+        require(files[1:] in ([], [str(pin.absolute())]),
                 "Unexpected Compose override; keeping the running configuration")
         select_hub_project(base.name, project)
     else:
@@ -300,7 +312,7 @@ def first_state(repo):
 
 def check_hub_project():
     """Validate the active service and both existing mounts before pinning any image."""
-    require(checksum(read(BASE) or "") == HUB_COMPOSE, "Unsupported standalone Compose configuration")
+    require(hub_overlay(checksum(read(BASE) or "")) == OVERLAY, "Unsupported standalone Compose configuration")
     viewer = compose("ps", "-a", "-q", "viewer")
     if not viewer:
         # A terminated Compose recreate can leave only the volumes and pending journal.
@@ -471,6 +483,7 @@ def main():
             parser.error("COCHELPER_UPDATE_INTERVAL must be 60 to 86400 seconds")
         interval = int(period)
         args.repository = HUB_REPO
+        os.environ["PWD"] = str(Path.cwd())
         for key in tuple(os.environ):
             if key.startswith(("DOCKER_", "COCHELPER_", "COMPOSE_")) and key != "DOCKER_CONFIG":
                 os.environ.pop(key)

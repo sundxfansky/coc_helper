@@ -4,6 +4,24 @@
 
 COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Linux VPS 上编辑阵型、验证战斗。当前重点是**国际服 19.32.18（构建 190032019）的家乡村庄**。上游 19.32.4 是另一个参考版本，两者的数据库、运行库和战果不能混用。
 
+## 在 Linux VPS 上用一个 Compose 启动网站和自动更新
+
+在支持 `linux/amd64` 的可信 Linux 主机上，用管理员账号下载 [compose.all.yaml](../compose.all.yaml)。需要本机 Docker Engine 和支持 `--wait` 的 Compose。只有更新器能通过 Docker 套接字管理宿主机。新建专用目录，已有部署先看[切换说明](docker-hub.md#一份-compose-启动网站和自动更新)，每个站点只运行一个更新器。
+
+```sh
+(
+  set -eu
+  mkdir -m 700 /opt/cochelper-all
+  cd /opt/cochelper-all
+  curl -fsSL https://raw.githubusercontent.com/sundxfansky/coc_helper/master/compose.all.yaml -o compose.yaml
+  docker compose up -d --wait --wait-timeout 600
+  docker compose ps -a
+  curl --noproxy '*' -fsS http://127.0.0.1:8795/health
+)
+```
+
+`prepare` 完成后显示 `Exited (0)`，`viewer` 健康后启动 `updater`。Lucky 在宿主机网络下可继续转发到 `http://127.0.0.1:8795`。默认每 10 分钟检查 GHCR，实时对战和排队期间暂缓切换。以后进入 `/opt/cochelper-all` 执行 `docker compose logs --tail 30 updater` 查看更新记录。保留自动生成的版本和状态文件。
+
 ## 用两个 Docker 镜像启动和开发
 
 在空目录下载 [compose.hub.yaml](../compose.hub.yaml)，或直接使用本分支根目录的文件。Docker Compose 会从 [GitHub 容器仓库（GHCR）](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) 匿名拉取程序和运行资源。需要支持 `linux/amd64` 的 Docker 环境，无需另备 APK 或 ZIP。
@@ -18,7 +36,7 @@ docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 
 推送到 `master` 并通过测试后，GitHub Actions 会把程序发布到 GHCR。资源使用独立标签，更新程序时复用。Docker Hub 已暂停更新。从离线 VPS 安装首次接入时，可用 `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` 保留 ZIP、资源卷和网关。
 
-要让 [Docker 容器自动更新](docker-hub.md#docker-容器自动更新)，把 [Compose 文件](../compose.updater.yaml) 和[更新脚本](../tools/deploy/hub_vps.py) 按原路径放进现有 Linux 部署目录，在该目录执行 `docker compose -f compose.updater.yaml up -d --build`。独立容器启动时立即检查 GHCR，以后每 10 分钟检查一次。对战和排队期间暂缓，保留资源卷和配兵卷。切换时网页会短暂中断。更新器有 Docker 管理权限，只在可信服务器上启用。已启用旧版 systemd 更新服务时请先停用旧服务。
+已有网站只需[单独加装更新器](docker-hub.md#docker-容器自动更新)时，把 [Compose 文件](../compose.updater.yaml) 和[更新脚本](../tools/deploy/hub_vps.py) 按原路径放进现有 Linux 部署目录，在该目录执行 `docker compose -f compose.updater.yaml up -d --build`。独立容器启动时立即检查 GHCR，以后每 10 分钟检查一次。对战和排队期间暂缓，保留资源卷和配兵卷。切换时网页会短暂中断。更新器有 Docker 管理权限，只在可信服务器上启用。已启用旧版 systemd 更新服务时请先停用旧服务。
 
 ### 多人共用 Docker 版
 

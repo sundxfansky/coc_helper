@@ -1,4 +1,4 @@
-# 两个 Docker 镜像的发布和升级
+# Docker 部署、发布和升级
 
 适用于国际服 19.32.18，构建 190032019。程序和完整运行资源以不同标签发布到 [GitHub 容器仓库（GHCR）](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) 的 `ghcr.io/sundxfansky/coc_helper`，支持匿名拉取。Docker Hub 保留历史版本，暂停更新。
 
@@ -8,6 +8,43 @@
 | `app-v1.0.0` | 按 COCHelper 程序版本指定镜像，首版为 1.0.0 | 每个新版本有自己的标签 |
 | `app-<40 位提交号>` | 同一个程序镜像的提交标签，用于指定版本 | 随程序一起发布 |
 | `runtime-19.32.18-40f9ae7c7bb4` | 资源导入器和已验证的 ZIP，含数据库、美术、API 34 文件、x86-64 运行库和适配层 | 首次迁移或资源版本变更时单独发布 |
+| `updater-<16 位摘要>` | 单文件部署的更新器，内置 Docker 客户端、Compose 和匹配的配置 | 更新脚本、构建配方或总配置变更时单独发布 |
+
+## 一份 Compose 启动网站和自动更新
+
+在可信的 Linux VPS 上，只需将 [compose.all.yaml](../compose.all.yaml) 原样下载为专用目录中的 `compose.yaml`。三个服务都使用公开镜像，无需克隆代码、上传 ZIP、构建镜像或在宿主机安装 Python。请使用本机 Docker Engine、支持 `--wait` 的 Compose 和能运行 `linux/amd64` 的主机。只有 `updater` 挂载 Docker 套接字，拥有[宿主机管理权限](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)。只允许受信管理员写入部署目录。不要在主目录、源码目录或含有 `.env` 的目录中启动。
+
+**从已有安装切换前**，先执行 `docker compose ls -a` 和 `docker volume ls --filter name=cochelper` 检查项目和数据卷。每个站点只留一个更新器。
+
+- 只启动了旧版 `cochelper-updater-updater-1` 时，执行 `docker stop cochelper-updater-updater-1`，再按下方步骤启动。无需移除旧容器或更改 Lucky。
+- 默认双镜像项目同样使用 `cochelper-local_runtime` 和 `cochelper-local_armies`。先备份配兵，等待对战、排队和更新结束，停用旧更新器。已在运行的站点也可以继续使用[独立更新器](#docker-容器自动更新)。
+- 使用离线安装的 `cochelper_armies`、其他项目名、自定义端口或独立网关时，请保留原目录，按[独立更新器](#docker-容器自动更新)接入。总配置不会自动迁移其他项目的卷。请勿执行 `down -v`。
+
+**首次部署**时用管理员账号执行以下命令。目录已存在时会停止，避免覆盖现有文件。
+
+```sh
+(
+  set -eu
+  mkdir -m 700 /opt/cochelper-all
+  cd /opt/cochelper-all
+  curl -fsSL https://raw.githubusercontent.com/sundxfansky/coc_helper/master/compose.all.yaml -o compose.yaml
+  docker compose up -d --wait --wait-timeout 600
+  docker compose ps -a
+  curl --noproxy '*' -fsS http://127.0.0.1:8795/health
+)
+```
+
+`prepare` 导入或复核资源后显示 `Exited (0)`。等 `viewer` 显示 `healthy` 后，`updater` 开始检查 GHCR。网站只监听宿主机的 `127.0.0.1:8795`，同主机使用宿主机网络的 Lucky 可继续转发至 `http://127.0.0.1:8795`。如果没有响应，在部署目录运行 `docker compose ps -a` 和 `docker compose logs --tail 50 prepare viewer updater`。
+
+默认每 10 分钟检查一次程序标签。正在实时对战或排队时暂缓切换。更新只重建 `viewer`，会短暂中断网页。新版本检查失败时尝试回退。更新器自身和资源镜像保持固定。再次启动时进入部署目录运行 `docker compose up -d --wait --wait-timeout 600`，不要指定 `-f`，以便加载自动生成的 `compose.override.yaml`。保留此文件和 `.cochelper-hub.json`，不要直接修改总配置。调整检查间隔或对战容量时，在每次启动命令前加 `COCHELPER_UPDATE_INTERVAL=300 COCHELPER_LIVE_SLOTS=2`，范围分别为 60 到 86400 秒、1 到 8 场。
+
+```sh
+cd /opt/cochelper-all
+docker compose logs --tail 30 updater
+docker compose run --rm --no-deps updater status
+```
+
+把 `status` 换成 `update` 可立即检查，换成 `rollback` 可退回上一版并暂时屏蔽撤下的镜像，换成 `retry` 可重试。用 `docker compose stop updater` 暂停检查，`docker compose start updater` 恢复。使用总配置时无需安装下文的独立更新器。
 
 ## 立即运行和本地开发
 
@@ -102,7 +139,9 @@ curl -fsS http://127.0.0.1:8795/health
 
 [发布工作流](../.github/workflows/publish-app.yml)只在 `sundxfansky/coc_helper` 的 `master` 上发布。它通过短期 `GITHUB_TOKEN` 写入 GHCR，权限为 `contents: read` 和 `packages: write`。不需要 Docker Hub 凭据。请只给受信维护者修改工作流和推送到该分支的权限。
 
-首次迁移从原公开镜像的固定摘要取出 ZIP，核对完整 SHA-256 后，在只含导入脚本和 ZIP 的隔离目录中构建资源镜像。后续发布使用匿名 Compose 拉取，并核对 [资源镜像](https://github.com/users/sundxfansky/packages/container/coc_helper/1859553861?tag=runtime-19.32.18-40f9ae7c7bb4) 的摘要 `sha256:54878c0c5db02ee1d4945031f4020dfb4d9d9e80a38ee0042da6a25069260e58`。只有程序会重新构建和上传。程序镜像使用 NDK 28.2.13676358 从源码编译桥接库并校验哈希，因此即使原始 ZIP 内是旧版桥接库，容器也会使用修复了 TH19 驻军的版本。发布前会验证 Compose 启动、原生战斗、实时下兵、回放和 TH19 驻军，先推送提交标签和程序版本标签，最后更新 `app-19.32.18`。发布后使用独立的空认证目录拉取两个镜像，检查提交标签、程序版本标签、兼容资源的更新标签指向同一份程序镜像。
+首次迁移从原公开镜像的固定摘要取出 ZIP，核对完整 SHA-256 后，在只含导入脚本和 ZIP 的隔离目录中构建资源镜像。后续发布使用匿名 Compose 拉取，并核对 [资源镜像](https://github.com/users/sundxfansky/packages/container/coc_helper/1859553861?tag=runtime-19.32.18-40f9ae7c7bb4) 的摘要 `sha256:54878c0c5db02ee1d4945031f4020dfb4d9d9e80a38ee0042da6a25069260e58`。日常发布复用已核验的资源镜像。程序镜像使用 NDK 28.2.13676358 从源码编译桥接库并校验哈希，因此即使原始 ZIP 内是旧版桥接库，容器也会使用修复了 TH19 驻军的版本。发布前会验证 Compose 启动、原生战斗、实时下兵、回放和 TH19 驻军，先推送提交标签和程序版本标签，最后更新 `app-19.32.18`。发布后使用独立的空认证目录拉取三个镜像，检查提交标签、程序版本标签、兼容资源的更新标签指向同一份程序镜像。
+
+修改 `tools/deploy/hub_vps.py`、`tools/deploy/Dockerfile.updater` 或 `compose.all.yaml` 后，执行 `python3 -B tools/deploy/updater_tag.py --write` 并提交更新后的总配置。发布工作流校验标签，按需构建 `linux/amd64` 和 `linux/arm64` 更新器，再检查匿名拉取及内置 Compose。网站和资源仍使用 `linux/amd64`。
 
 ### 手动发布到自己的 GHCR 仓库
 
@@ -127,6 +166,8 @@ python3 -B tools/deploy/images.py push-runtime "$COCHELPER_REPOSITORY" --use-doc
 同时发布两个镜像时可用 `push-release`，它按资源、程序提交、程序更新标签的顺序推送。Docker 虚拟机离线时，可安装 [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) 并加 `--via-crane`，预留约 1 GiB 临时空间。`--visibility` 和 `--create-public` 仅供旧的 Docker Hub 手动发布流程使用。
 
 ## Docker 容器自动更新
+
+本节仅供已经有网站、只想增加独立更新器的用户使用。新站点推荐[一份 Compose 启动网站和自动更新](#一份-compose-启动网站和自动更新)。
 
 Linux 部署可单独启动 `cochelper-updater` 项目。推送到 `master` 后，GitHub Actions 通过测试并发布新版。更新容器在启动时和之后每 10 分钟拉取一次 `ghcr.io/sundxfansky/coc_helper:app-19.32.18`。镜像摘要相同时保持原站点运行。发现新版本后只重建 `viewer`，保留配兵卷、资源卷、原端口和实时对战名额。无需在宿主机上安装 Python、Git 或定时服务。
 

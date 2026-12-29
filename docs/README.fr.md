@@ -20,6 +20,24 @@ Avant de réutiliser un serveur, les lanceurs vérifient la version de l’appli
 
 **Héros en combat direct sur le port 8795.** Touche un portrait marqué d’un éclair pour activer le pouvoir. Un héros en vie garde sa barre de santé après utilisation. Si le portrait devient gris, sélectionne le [sort de réanimation](https://supercell.com/en/games/clashofclans/blog/release-notes/august-update-3/) et touche le portrait qui clignote. La [hache du roi des barbares](https://supercell.com/en/games/clashofclans/blog/news/fire-up-the-forge-its-time-for-the-craft-event/) permet de déclencher jusqu’à trois blizzards par combat. Le compte à rebours inclut la durée du blizzard et deux secondes de recharge. Les anciens paquets hors ligne utilisent la dernière position observée si le point de chute exact manque.
 
+## Démarrer le site et les mises à jour avec un seul fichier Compose
+
+Sur un hôte Linux de confiance compatible `linux/amd64`, installe [compose.all.yaml](../compose.all.yaml) avec un compte administrateur. Utilise le moteur Docker local et Compose avec `--wait`. Seul le service de mise à jour a accès au socket Docker, ce qui lui donne le contrôle de l’hôte. Utilise un dossier neuf. Pour un site existant, consulte les [consignes de migration](docker-hub.md#一份-compose-启动网站和自动更新) et ne garde qu’un service de mise à jour par site.
+
+```sh
+(
+  set -eu
+  mkdir -m 700 /opt/cochelper-all
+  cd /opt/cochelper-all
+  curl -fsSL https://raw.githubusercontent.com/sundxfansky/coc_helper/master/compose.all.yaml -o compose.yaml
+  docker compose up -d --wait --wait-timeout 600
+  docker compose ps -a
+  curl --noproxy '*' -fsS http://127.0.0.1:8795/health
+)
+```
+
+`prepare` se termine avec le code 0. Une fois `viewer` prêt sur `127.0.0.1:8795`, `updater` démarre et vérifie GHCR toutes les dix minutes. Il attend la fin des combats en direct et de la file d’attente avant de changer de version. Pour consulter le journal, exécute `docker compose logs --tail 30 updater` dans `/opt/cochelper-all`. Conserve les fichiers de version et d’état générés.
+
 ## Utiliser les deux images Docker en local
 
 Télécharge [compose.hub.yaml](../compose.hub.yaml) dans un dossier vide ou utilise le fichier de cette branche. Docker Compose récupère [les deux images publiques de GHCR](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) du programme et des ressources. Il suffit d’un environnement Docker compatible `linux/amd64`. Aucun compte, APK ou ZIP local n’est nécessaire.
@@ -34,7 +52,7 @@ Ouvre [le village](http://127.0.0.1:8795/?lang=fr). Si le port est occupé, exé
 
 Après validation des tests sur `master`, GitHub Actions publie le programme sur GHCR. Les mises à jour réutilisent les ressources vérifiées, qui ont leur propre étiquette. Les publications sur Docker Hub sont suspendues. Pour migrer une première fois depuis une installation hors ligne sur un VPS, `python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime` conserve le ZIP, le volume et la passerelle.
 
-Pour [automatiser les mises à jour dans Docker](docker-hub.md#docker-容器自动更新), installe le [fichier Compose](../compose.updater.yaml) et le [script](../tools/deploy/hub_vps.py) dans le dossier du déploiement Linux existant, puis exécute `docker compose -f compose.updater.yaml up -d --build` depuis ce dossier. Ce conteneur distinct vérifie GHCR au démarrage puis toutes les dix minutes. Il attend la fin des combats en direct et de la file d’attente et conserve les deux volumes. Le changement de version interrompt brièvement le service. Le conteneur a accès au démon Docker. Réserve-le à un hôte de confiance et désactive d’abord l’ancien service systemd s’il est actif.
+Pour ajouter un [service de mise à jour indépendant](docker-hub.md#docker-容器自动更新), installe le [fichier Compose](../compose.updater.yaml) et le [script](../tools/deploy/hub_vps.py) dans le dossier du déploiement Linux existant, puis exécute `docker compose -f compose.updater.yaml up -d --build` depuis ce dossier. Ce conteneur distinct vérifie GHCR au démarrage puis toutes les dix minutes. Il attend la fin des combats en direct et de la file d’attente et conserve les deux volumes. Le changement de version interrompt brièvement le service. Le conteneur a accès au démon Docker. Réserve-le à un hôte de confiance et désactive d’abord l’ancien service systemd s’il est actif.
 
 ### Partager le serveur Docker
 
