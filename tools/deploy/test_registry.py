@@ -346,7 +346,9 @@ class Registry(unittest.TestCase):
     def test_updater_reference_and_isolated_build_inputs(self):
         self.assertEqual(updater_tag.tagged_stack()[1], updater_tag.STACK.read_bytes())
         allowlist = images.ROOT / "tools/deploy/Dockerfile.updater.dockerignore"
-        self.assertEqual(allowlist.read_text().splitlines(), ["**", "!compose.all.yaml", "!tools/deploy/hub_vps.py"])
+        self.assertEqual(allowlist.read_text().splitlines(), [
+            "**", "!compose.all.yaml", "!tools/deploy/hub_vps.py", "!tools/deploy/stack_release.py",
+            "!tools/deploy/stack_update.py"])
 
     def test_only_curated_files_enter_private_build(self):
         with TemporaryDirectory() as temp:

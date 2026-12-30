@@ -8,7 +8,7 @@ COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Li
 
 原生战斗的部署栏会显示英雄佩戴的装备。暴风战斧从 3 次开始，成功触发后显示剩余次数，耗尽变灰。一次性主动装备与被动装备分别显示状态。
 
-**[19.32.21 运行资源](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)** 已在 GHCR 公开。Mac 版可直接[从资源镜像导出经校验的 ZIP](docker-hub.md#mac-runtime)。从 19.32.18 升级时请使用独立的 Compose 项目并保留原卷。自动更新器只更新同一资源版本的程序。
+**[19.32.21 运行资源](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)** 已在 GHCR 公开。Mac 版可直接[从资源镜像导出经校验的 ZIP](docker-hub.md#mac-runtime)。完整版 Compose 支持跨游戏版本自动升级。已有 1.0.5 或 1.0.6 完整版请先[一次性接入新更新器](docker-hub.md#stack-migration)，保留原配置和数据卷。独立的 `compose.updater.yaml` 仍只跟踪同一游戏版本的程序。
 
 ## 在 Linux VPS 上用一个 Compose 启动网站和自动更新
 
@@ -26,7 +26,9 @@ COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Li
 )
 ```
 
-`prepare` 完成后显示 `Exited (0)`，`viewer` 健康后启动 `updater`。Lucky 在宿主机网络下可继续转发到 `http://127.0.0.1:8795`。默认每 10 分钟检查 GHCR，实时对战和排队期间暂缓切换。以后进入 `/opt/cochelper-all` 执行 `docker compose logs --tail 30 updater` 查看更新记录。保留自动生成的版本和状态文件。
+`prepare` 完成后显示 `Exited (0)`，`viewer` 健康后启动 `updater`。Lucky 可继续转发到 `http://127.0.0.1:8795`。更新器启动时及此后每 10 分钟检查 GHCR 的 `stack-stable`，按同一份发布清单更新程序、美术、装备贴图、数据库、`libg.so` 和更新器自身。新资源先在独立卷校验，沿用原配兵卷。对战和排队期间暂缓切换，失败时尝试回滚。更新器由临时容器接替完成自身升级。
+
+使用支持 [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value) 的 Compose。进入 `/opt/cochelper-all` 执行 `docker compose run --rm --no-deps updater status` 查看版本。保留 `compose.override.yaml` 和 `.cochelper-stack.json`，重启时用 `docker compose up -d --wait --wait-timeout 600` 自动加载已验证的版本。详见[升级与回退](docker-hub.md#stack-migration)。
 
 ## 用两个 Docker 镜像启动和开发
 

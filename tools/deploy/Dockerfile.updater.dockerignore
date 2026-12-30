@@ -1,3 +1,5 @@
 **
 !compose.all.yaml
 !tools/deploy/hub_vps.py
+!tools/deploy/stack_release.py
+!tools/deploy/stack_update.py

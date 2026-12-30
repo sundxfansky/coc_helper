@@ -8,7 +8,7 @@ COCHelper permet de modifier des plans de village et de tester des attaques hors
 
 En combat natif, la barre de déploiement affiche les équipements de chaque héros. La hache du blizzard commence avec trois charges. Chaque activation confirmée en retire une. Les équipements épuisés grisent, les équipements passifs restent visibles.
 
-**[Ressources 19.32.21 sur GHCR](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)**. Utilise un projet Compose distinct et conserve les volumes de la version 19.32.18. Les mises à jour automatiques ne changent que le programme associé à la même version des ressources. Sur Mac, [extrais le ZIP vérifié de l’image](docker-hub.md#mac-runtime).
+**[Ressources 19.32.21 sur GHCR](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)**. Le déploiement Compose complet peut changer de version du jeu. Avec la version complète 1.0.5 ou 1.0.6, [migre une seule fois le service de mise à jour](docker-hub.md#stack-migration) et conserve les fichiers et volumes existants. Le service indépendant `compose.updater.yaml` reste limité au programme pour une même version du jeu. Sur Mac, [extrais le ZIP vérifié de l’image](docker-hub.md#mac-runtime).
 
 | Mode | Commande à la racine du dépôt | Prérequis |
 | --- | --- | --- |
@@ -42,7 +42,9 @@ Sur un hôte Linux de confiance compatible `linux/amd64`, installe [compose.all.
 )
 ```
 
-`prepare` se termine avec le code 0. Une fois `viewer` prêt sur `127.0.0.1:8795`, `updater` démarre et vérifie GHCR toutes les dix minutes. Il attend la fin des combats en direct et de la file d’attente avant de changer de version. Pour consulter le journal, exécute `docker compose logs --tail 30 updater` dans `/opt/cochelper-all`. Conserve les fichiers de version et d’état générés.
+`prepare` se termine avec le code 0. Une fois `viewer` prêt sur `127.0.0.1:8795`, `updater` consulte `stack-stable` sur GHCR au démarrage puis toutes les dix minutes. Il met à jour ensemble le programme, les graphismes, les icônes d’équipement, la base de données et `libg.so`. Un conteneur temporaire remplace le service de mise à jour lui-même. Les nouvelles ressources sont vérifiées dans un volume distinct. Les armées sont conservées. Le changement attend la fin des combats et de la file d’attente. En cas d’échec, le service tente de rétablir la version précédente.
+
+Utilise une version de Compose qui prend en charge [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value). Dans `/opt/cochelper-all`, exécute `docker compose run --rm --no-deps updater status` pour vérifier la version active. Conserve `compose.override.yaml` et `.cochelper-stack.json`. Redémarre avec `docker compose up -d --wait --wait-timeout 600` pour charger les versions enregistrées. Voir les [instructions de migration et de restauration](docker-hub.md#stack-migration).
 
 ## Utiliser les deux images Docker en local
 

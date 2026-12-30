@@ -8,7 +8,7 @@ COCHelper lets you edit village layouts and test attacks offline on a Mac or you
 
 The native deployment bar shows the equipment worn by each hero. The Blizzard Axe starts with three charges. A confirmed activation reduces the counter. Spent items turn grey while passive items stay visible.
 
-**[19.32.21 runtime on GHCR](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)**. Use a separate Compose project for this build and keep the 19.32.18 volumes. The updater only replaces the app within the same resource version. For a Mac installation, [export the verified ZIP from the image](docs/docker-hub.md#mac-runtime).
+**[19.32.21 runtime on GHCR](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)**. Full Compose installations can now upgrade across game builds. For an existing 1.0.5 or 1.0.6 stack, [migrate the updater once](docs/docker-hub.md#stack-migration) and keep the original files and volumes. The separate `compose.updater.yaml` still tracks app updates for a single game build. On Mac, [export the verified ZIP from the image](docs/docker-hub.md#mac-runtime).
 
 | Mode | Start from the repository root | What you need |
 | --- | --- | --- |
@@ -42,7 +42,9 @@ On a trusted Linux host with `linux/amd64` support, a local Docker Engine and Co
 )
 ```
 
-Expect `prepare` to exit with code 0. The updater starts when `viewer` is healthy on `127.0.0.1:8795`. It checks GHCR every ten minutes and defers changes while live battles or queues are active. To see the update log, run `docker compose logs --tail 30 updater` in `/opt/cochelper-all`. Keep the generated version and state files.
+Expect `prepare` to exit with code 0. When `viewer` is healthy on `127.0.0.1:8795`, the updater checks GHCR's `stack-stable` release at startup and every ten minutes. It installs matching app, artwork, equipment icons, database, `libg.so` and updater images. It verifies new resources in a separate volume, keeps saved armies, waits for live battles and queues to finish and attempts a rollback on failure. A temporary updater container handles self-upgrades.
+
+Use Compose with [`!override` support](https://docs.docker.com/reference/compose-file/merge/#replace-value). In `/opt/cochelper-all`, run `docker compose run --rm --no-deps updater status` to inspect the active release. Keep `compose.override.yaml` and `.cochelper-stack.json`. Restart with `docker compose up -d --wait --wait-timeout 600` so Compose loads the saved pins. See [updates and recovery](docs/docker-hub.md#stack-migration).
 
 ## Use the two Docker images locally
 

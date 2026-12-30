@@ -1,5 +1,7 @@
 # Linux: save this file as compose.yaml in a dedicated directory.
 # docker compose up -d --wait --wait-timeout 600
+# These are bootstrap images. The updater pins all three services in compose.override.yaml.
+# Do not replace an existing compose.yaml. See docs/docker-hub.md for one-time migration.
 name: cochelper-local
 
 x-common: &common
@@ -42,10 +44,10 @@ services:
       start_period: 60s
       retries: 4
 
-  # Only this service can control Docker. Do not mount the socket in the viewer.
+  # Tracks stack-stable. Only the updater and its temporary replacement worker control Docker.
   updater:
     <<: *common
-    image: ghcr.io/sundxfansky/coc_helper:updater-e9e7d2b27e0b2809
+    image: ghcr.io/sundxfansky/coc_helper:updater-3b972c2d56872a1a
     init: true
     restart: unless-stopped
     depends_on:

@@ -9,7 +9,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: cochelper-app-190032022
+  group: cochelper-stack-stable
   cancel-in-progress: false
 
 jobs:
@@ -140,3 +140,58 @@ jobs:
           done
           test "$(docker image inspect "$REPOSITORY:$APP" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
           test "$(docker image inspect "$REPOSITORY:$APP" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "$APP_VERSION"
+      - name: Assemble and verify the complete release before advancing the stable channel
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous
+        run: |
+          digest() { docker buildx imagetools inspect "$REPOSITORY:$1" | awk '$1 == "Digest:" {print $2; exit}'; }
+          release=$(python -B tools/deploy/stack_release.py --build 190032022 --version "$APP_VERSION" \
+            --revision "$GITHUB_SHA" --app "$(digest "app-$GITHUB_SHA")" --runtime "$RUNTIME_DIGEST" \
+            --updater "$(digest "$UPDATER")")
+          PYTHONPATH=tools/deploy python -B - "$release" <<'PY'
+          import json, sys
+          from stack_release import ROLES, image, validate, verify_image
+          from stack_update import inspect_image
+          release = validate(json.loads(sys.argv[1]))
+          for role in ROLES:
+              verify_image(inspect_image(image(release, role)), release, role)
+          PY
+          printf 'FROM scratch\nLABEL io.cochelper.component=stack-release\n' | \
+            docker build --network=none --provenance=false --platform linux/amd64 \
+            --label "io.cochelper.release=$release" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t "$REPOSITORY:stack-$GITHUB_SHA" -
+          printf '%s' "$release" > "$RUNNER_TEMP/stack-release.json"
+      - name: Test full Compose adoption and all three immutable pins on a clean project
+        run: |
+          docker compose -f compose.hub.yaml stop viewer
+          sudo install -d -m 700 /opt/cochelper-release-test
+          sudo install -m 600 compose.all.yaml /opt/cochelper-release-test/compose.yaml
+          sudo bash -eu <<'SH'
+          cd /opt/cochelper-release-test
+          docker compose -p cochelper-ci up -d --pull never --wait --wait-timeout 600 viewer
+          docker compose -p cochelper-ci run --rm --no-deps --pull never updater migrate
+          docker compose -p cochelper-ci config --quiet
+          docker compose -p cochelper-ci run --rm --no-deps --pull never updater status > status.json
+          SH
+          sudo cat /opt/cochelper-release-test/status.json | jq -e --slurpfile plan "$RUNNER_TEMP/stack-release.json" \
+            '.current == $plan[0] and .health.live and (.pending == null)'
+      - name: Publish the complete release as the final step
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/ghcr
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          trap 'docker logout ghcr.io' EXIT
+          docker push "$REPOSITORY:stack-$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
+          docker tag "$REPOSITORY:stack-$GITHUB_SHA" "$REPOSITORY:stack-stable"
+          docker push "$REPOSITORY:stack-stable"
+          DOCKER_CONFIG="$RUNNER_TEMP/anonymous" PYTHONPATH=tools/deploy python -B - "$RUNNER_TEMP/stack-release.json" <<'PY'
+          import json, sys
+          from stack_update import fetch
+          with open(sys.argv[1]) as manifest:
+              assert fetch() == json.load(manifest)
+          PY
+          echo "Published stack-stable for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

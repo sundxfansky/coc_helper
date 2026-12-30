@@ -15,7 +15,8 @@ def tagged_stack():
     start, end = match.span(1)
     # The bundle includes this YAML. Omit just its own reference from the input.
     inputs = [source[:start] + source[end:]]
-    for name in ("Dockerfile.updater", "hub_vps.py"):
+    for name in ("Dockerfile.updater", "Dockerfile.updater.dockerignore", "hub_vps.py",
+                 "stack_release.py", "stack_update.py"):
         inputs.append((ROOT / "tools/deploy" / name).read_bytes())
     tag = "updater-" + hashlib.sha256(b"\0".join(inputs)).hexdigest()[:16]
     return tag, source[:start] + tag.encode() + source[end:]
