@@ -2,13 +2,15 @@
 
 [English](../README.md) · [简体中文](README.zh-CN.md) · **Français**
 
+**[Première installation sur un VPS Linux](#vps-quickstart)** · [Migrer depuis la version complète 1.0.5 ou 1.0.6](docker-hub.md#stack-migration)
+
 COCHelper permet de modifier des plans de village et de tester des attaques hors ligne sur Mac ou sur ton propre VPS Linux. Cette branche cible le **village principal de la version internationale 19.32.21**. La documentation d’origine ci-dessous traite séparément de la version 19.32.4.
 
 **Passage à la version 19.32.21**. La compilation `190032022` contient les données `19.32.20`. Utilise ensemble sa base de données, ses images, ses bibliothèques x86-64 et son adaptateur. Garde les dossiers de la version 19.32.18 et sauvegarde tes armées. La compétence `nathannt-apk-port` du dépôt importe les versions candidates sans changer la version active. Consulte les [résultats des tests locaux](../macos/国际服19.32.21验证.md).
 
 En combat natif, la barre de déploiement affiche les équipements de chaque héros. La hache du blizzard commence avec trois charges. Chaque activation confirmée en retire une. Les équipements épuisés grisent, les équipements passifs restent visibles.
 
-**[Ressources 19.32.21 sur GHCR](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)**. Le déploiement Compose complet peut changer de version du jeu. Avec la version complète 1.0.5 ou 1.0.6, [migre une seule fois le service de mise à jour](docker-hub.md#stack-migration) et conserve les fichiers et volumes existants. Le service indépendant `compose.updater.yaml` reste limité au programme pour une même version du jeu. Sur Mac, [extrais le ZIP vérifié de l’image](docker-hub.md#mac-runtime).
+**[Ressources 19.32.21 sur GHCR](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)**. Le déploiement Compose complet peut changer de version du jeu. Le service indépendant `compose.updater.yaml` reste limité au programme pour une même version du jeu. Sur Mac, [extrais le ZIP vérifié de l’image](docker-hub.md#mac-runtime).
 
 | Mode | Commande à la racine du dépôt | Prérequis |
 | --- | --- | --- |
@@ -26,9 +28,28 @@ Avant de réutiliser un serveur, les lanceurs vérifient la version de l’appli
 
 **Héros en combat direct sur le port 8795.** Touche un portrait marqué d’un éclair pour activer le pouvoir. Un héros en vie garde sa barre de santé après utilisation. Si le portrait devient gris, sélectionne le [sort de réanimation](https://supercell.com/en/games/clashofclans/blog/release-notes/august-update-3/) et touche le portrait qui clignote. La [hache du roi des barbares](https://supercell.com/en/games/clashofclans/blog/news/fire-up-the-forge-its-time-for-the-craft-event/) permet de déclencher jusqu’à trois blizzards par combat. Le compte à rebours inclut la durée du blizzard et deux secondes de recharge.
 
-## Démarrer le site et les mises à jour avec un seul fichier Compose
+<a id="vps-quickstart"></a>
 
-Sur un hôte Linux de confiance compatible `linux/amd64`, installe [compose.all.yaml](../compose.all.yaml) avec un compte administrateur. Utilise le moteur Docker local et Compose avec `--wait`. Seul le service de mise à jour a accès au socket Docker, ce qui lui donne le contrôle de l’hôte. Utilise un dossier neuf. Pour un site existant, consulte les [consignes de migration](docker-hub.md#一份-compose-启动网站和自动更新) et ne garde qu’un service de mise à jour par site.
+## Première installation sur un VPS Linux avec mises à jour automatiques
+
+Le fichier [compose.all.yaml](../compose.all.yaml) suffit pour installer le site, les ressources du jeu et le service de mise à jour. Docker télécharge les images publiques depuis GHCR sans compte. Sur un nouveau serveur, inutile de cloner le dépôt, de transférer un APK ou un ZIP ou d’exécuter `migrate`.
+
+### 1. Vérifier le serveur
+
+Utilise un serveur Linux de confiance compatible `linux/amd64` avec le port 8795 libre, `curl`, le moteur Docker local et le [module Compose](https://docs.docker.com/compose/install/linux/) prenant en charge `--wait` et [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value). Exécute les commandes avec un compte administrateur. Seul le service de mise à jour a besoin de [contrôler le démon Docker](https://docs.docker.com/engine/security/#docker-daemon-attack-surface).
+
+```sh
+docker version
+docker compose version
+docker compose ls -a
+docker volume ls --filter name=cochelper
+```
+
+Si un projet ou des volumes COCHelper existent déjà, consulte les [consignes de migration](docker-hub.md#一份-compose-启动网站和自动更新). Conserve les fichiers et les volumes existants. Garde un seul service de mise à jour par site.
+
+### 2. Installer sur un nouveau serveur
+
+Colle le bloc entier dans le terminal du VPS. Il s’arrête si le dossier existe déjà. Le premier démarrage télécharge et vérifie les ressources du jeu.
 
 ```sh
 (
@@ -42,9 +63,24 @@ Sur un hôte Linux de confiance compatible `linux/amd64`, installe [compose.all.
 )
 ```
 
-`prepare` se termine avec le code 0. Une fois `viewer` prêt sur `127.0.0.1:8795`, `updater` consulte `stack-stable` sur GHCR au démarrage puis toutes les dix minutes. Il met à jour ensemble le programme, les graphismes, les icônes d’équipement, la base de données et `libg.so`. Un conteneur temporaire remplace le service de mise à jour lui-même. Les nouvelles ressources sont vérifiées dans un volume distinct. Les armées sont conservées. Le changement attend la fin des combats et de la file d’attente. En cas d’échec, le service tente de rétablir la version précédente.
+### 3. Vérifier le démarrage et ouvrir le site
 
-Utilise une version de Compose qui prend en charge [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value). Dans `/opt/cochelper-all`, exécute `docker compose run --rm --no-deps updater status` pour vérifier la version active. Conserve `compose.override.yaml` et `.cochelper-stack.json`. Redémarre avec `docker compose up -d --wait --wait-timeout 600` pour charger les versions enregistrées. Voir les [instructions de migration et de restauration](docker-hub.md#stack-migration).
+- Après l’importation, `prepare` doit afficher `Exited (0)`. Les services `viewer` et `updater` doivent afficher `healthy`.
+- Dans la réponse de `/health`, vérifie que `"live": true` et `"engine": "libg"` sont présents. Les champs `appVersion` et `resourceVersion` indiquent les versions du programme et des ressources.
+- Le site écoute uniquement sur l’adresse de bouclage du VPS. Si Lucky utilise le réseau de l’hôte sur le même serveur, configure le proxy inverse pour relayer les requêtes vers `http://127.0.0.1:8795`. Active HTTPS et le contrôle d’accès. Garde le port 8795 privé.
+- Pour un accès direct, remplace `user@vps` dans `ssh -N -L 127.0.0.1:18795:127.0.0.1:8795 user@vps` et lance la commande sur ton ordinateur. Laisse le tunnel ouvert et [ouvre le site](http://127.0.0.1:18795/?lang=fr).
+
+### Suivre les mises à jour et consulter les journaux
+
+```sh
+cd /opt/cochelper-all
+docker compose logs --tail 50 prepare viewer updater
+docker compose run --rm --no-deps updater status
+```
+
+Au démarrage puis toutes les dix minutes, `updater` consulte `stack-stable` sur GHCR pour mettre à jour le programme, les graphismes, les icônes d’équipement, la base de données, `libg.so` et le service de mise à jour lui-même. Il vérifie les ressources dans un volume distinct, conserve les armées et attend la fin des combats et de la file d’attente. En cas d’échec, il tente de rétablir la version précédente. Un conteneur temporaire assure le remplacement du service de mise à jour.
+
+Conserve `compose.yaml`, `compose.override.yaml` et `.cochelper-stack.json`. Pour redémarrer, exécute `docker compose up -d --wait --wait-timeout 600` dans `/opt/cochelper-all`. Évite `down -v` pour conserver les volumes. Consulte les [instructions de migration et de restauration](docker-hub.md#stack-migration).
 
 ## Utiliser les deux images Docker en local
 

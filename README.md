@@ -2,13 +2,15 @@
 
 **English** · [简体中文](docs/README.zh-CN.md) · [Français](docs/README.fr.md)
 
+**[First deployment on a Linux VPS](#vps-quickstart)** · [Migrate a 1.0.5 or 1.0.6 installation](docs/docker-hub.md#stack-migration)
+
 COCHelper lets you edit village layouts and test attacks offline on a Mac or your own Linux VPS. This branch targets the **international 19.32.21 Home Village**. The upstream documentation below describes a separate 19.32.4 reference build.
 
 **Upgrading to 19.32.21**. Build `190032022` reports content version `19.32.20`. Use its database, sprites, x86-64 libraries and matching bridge together. Keep the 19.32.18 directories and back up your armies. The bundled `nathannt-apk-port` skill imports candidates without switching the running version. See the [local verification notes](macos/国际服19.32.21验证.md).
 
 The native deployment bar shows the equipment worn by each hero. The Blizzard Axe starts with three charges. A confirmed activation reduces the counter. Spent items turn grey while passive items stay visible.
 
-**[19.32.21 runtime on GHCR](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)**. Full Compose installations can now upgrade across game builds. For an existing 1.0.5 or 1.0.6 stack, [migrate the updater once](docs/docker-hub.md#stack-migration) and keep the original files and volumes. The separate `compose.updater.yaml` still tracks app updates for a single game build. On Mac, [export the verified ZIP from the image](docs/docker-hub.md#mac-runtime).
+**[19.32.21 runtime on GHCR](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)**. The full Compose stack handles game upgrades. The separate `compose.updater.yaml` only updates the app for a single game build. On Mac, [export the verified ZIP from the image](docs/docker-hub.md#mac-runtime).
 
 | Mode | Start from the repository root | What you need |
 | --- | --- | --- |
@@ -26,9 +28,28 @@ The launchers check the app version, commit, resource build, Simplified Chinese,
 
 **Live heroes on 8795.** Tap a portrait with a lightning bolt to use its ability. A living hero keeps a health bar after using the ability. For a greyed-out fallen hero, select [Revive](https://supercell.com/en/games/clashofclans/blog/release-notes/august-update-3/) and tap the pulsing portrait. The [Blizzard Axe](https://supercell.com/en/games/clashofclans/blog/news/fire-up-the-forge-its-time-for-the-craft-event/) has up to three uses. Its countdown includes the blizzard and the two seconds that follow.
 
-## Start the viewer and automatic updates with one Compose file
+<a id="vps-quickstart"></a>
 
-On a trusted Linux host with `linux/amd64` support, a local Docker Engine and Compose with `--wait`, install [compose.all.yaml](compose.all.yaml) as an administrator. Only the updater gets Docker socket access, which gives it control of the host. Use a fresh directory. For an existing site, check the [migration notes](docs/docker-hub.md#一份-compose-启动网站和自动更新) first and keep one updater per site.
+## First deployment on a Linux VPS with automatic updates
+
+Use [compose.all.yaml](compose.all.yaml) to install the viewer, game resources and updater. Docker pulls the public images from GHCR. You can skip cloning the repository, uploading an APK or ZIP and running `migrate` on a new server.
+
+### 1. Check the server
+
+Use a trusted Linux server that can run `linux/amd64`, with port 8795 free, `curl`, local Docker Engine and the [Compose plugin](https://docs.docker.com/compose/install/linux/) with `--wait` and [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value). Run these commands as an administrator. Only the updater needs [control of the Docker daemon](https://docs.docker.com/engine/security/#docker-daemon-attack-surface).
+
+```sh
+docker version
+docker compose version
+docker compose ls -a
+docker volume ls --filter name=cochelper
+```
+
+If you see a COCHelper project or volumes, [check the existing installation](docs/docker-hub.md#一份-compose-启动网站和自动更新) before proceeding. Keep the original files and volumes. Run only one updater per site.
+
+### 2. Install on a new server
+
+Paste the whole block into the VPS shell. It stops if the directory already exists. The first run downloads and verifies the game resources.
 
 ```sh
 (
@@ -42,9 +63,24 @@ On a trusted Linux host with `linux/amd64` support, a local Docker Engine and Co
 )
 ```
 
-Expect `prepare` to exit with code 0. When `viewer` is healthy on `127.0.0.1:8795`, the updater checks GHCR's `stack-stable` release at startup and every ten minutes. It installs matching app, artwork, equipment icons, database, `libg.so` and updater images. It verifies new resources in a separate volume, keeps saved armies, waits for live battles and queues to finish and attempts a rollback on failure. A temporary updater container handles self-upgrades.
+### 3. Verify and open the viewer
 
-Use Compose with [`!override` support](https://docs.docker.com/reference/compose-file/merge/#replace-value). In `/opt/cochelper-all`, run `docker compose run --rm --no-deps updater status` to inspect the active release. Keep `compose.override.yaml` and `.cochelper-stack.json`. Restart with `docker compose up -d --wait --wait-timeout 600` so Compose loads the saved pins. See [updates and recovery](docs/docker-hub.md#stack-migration).
+- `prepare` should show `Exited (0)` after importing resources. Both `viewer` and `updater` should be `healthy`.
+- In `/health`, look for `"live": true` and `"engine": "libg"`. The fields `appVersion` and `resourceVersion` identify the installed versions.
+- The viewer listens only on the VPS loopback address. For Lucky running on the same host with host networking, set the upstream to `http://127.0.0.1:8795` and enable HTTPS and access control. Keep port 8795 private.
+- For direct access from your computer, replace `user@vps` in `ssh -N -L 127.0.0.1:18795:127.0.0.1:8795 user@vps`. Keep the tunnel open and [open the viewer](http://127.0.0.1:18795/?lang=en).
+
+### Check updates and troubleshoot
+
+```sh
+cd /opt/cochelper-all
+docker compose logs --tail 50 prepare viewer updater
+docker compose run --rm --no-deps updater status
+```
+
+At startup and every ten minutes, `updater` checks GHCR’s `stack-stable` for the app, artwork, equipment icons, database, `libg.so` and the updater itself. It verifies resources in a separate volume, keeps saved armies, waits for battles and queues to clear and attempts a rollback on failure. A temporary container replaces the updater.
+
+Keep `compose.yaml`, `compose.override.yaml` and `.cochelper-stack.json`. To start again, run `docker compose up -d --wait --wait-timeout 600` in `/opt/cochelper-all`. Avoid `down -v` to preserve your volumes. See [migration and recovery](docs/docker-hub.md#stack-migration).
 
 ## Use the two Docker images locally
 

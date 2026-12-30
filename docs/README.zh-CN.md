@@ -2,17 +2,38 @@
 
 [English](../README.md) · **简体中文** · [Français](README.fr.md)
 
+**[首次部署 Linux VPS（含自动更新）](#vps-quickstart)** · [从 1.0.5 或 1.0.6 完整版迁移](docker-hub.md#stack-migration)
+
 COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Linux VPS 上编辑阵型、验证战斗。当前重点是**国际服 19.32.21（构建 190032022）的家乡村庄**。上游 19.32.4 是另一个参考版本，两者的数据库、运行库和战果不能混用。
 
 **升级到 19.32.21**　构建 `190032022` 的包内内容版本是 `19.32.20`。请成套使用本次导出的数据库、贴图、x86-64 库和适配层。保留 19.32.18 的独立目录和配兵备份。用仓库内的 `nathannt-apk-port` 解析时，新候选目录不会自动切换运行版本。详见[本机验证记录](../macos/国际服19.32.21验证.md)。
 
 原生战斗的部署栏会显示英雄佩戴的装备。暴风战斧从 3 次开始，成功触发后显示剩余次数，耗尽变灰。一次性主动装备与被动装备分别显示状态。
 
-**[19.32.21 运行资源](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)** 已在 GHCR 公开。Mac 版可直接[从资源镜像导出经校验的 ZIP](docker-hub.md#mac-runtime)。完整版 Compose 支持跨游戏版本自动升级。已有 1.0.5 或 1.0.6 完整版请先[一次性接入新更新器](docker-hub.md#stack-migration)，保留原配置和数据卷。独立的 `compose.updater.yaml` 仍只跟踪同一游戏版本的程序。
+**[19.32.21 运行资源](https://github.com/users/sundxfansky/packages/container/coc_helper/1871357194)** 已在 GHCR 公开。Mac 版可直接[从资源镜像导出经校验的 ZIP](docker-hub.md#mac-runtime)。完整版 Compose 支持跨游戏版本自动升级，独立的 `compose.updater.yaml` 只跟踪同一游戏版本的程序。
 
-## 在 Linux VPS 上用一个 Compose 启动网站和自动更新
+<a id="vps-quickstart"></a>
 
-在支持 `linux/amd64` 的可信 Linux 主机上，用管理员账号下载 [compose.all.yaml](../compose.all.yaml)。需要本机 Docker Engine 和支持 `--wait` 的 Compose。只有更新器能通过 Docker 套接字管理宿主机。新建专用目录，已有部署先看[切换说明](docker-hub.md#一份-compose-启动网站和自动更新)，每个站点只运行一个更新器。
+## Linux VPS 首次部署与自动更新
+
+只需一份 [compose.all.yaml](../compose.all.yaml) 即可安装网站、游戏资源和更新器。Docker 会从 GHCR 匿名拉取公开镜像。新服务器无需克隆仓库、上传 APK 或 ZIP，也无需执行 `migrate`。
+
+### 1. 检查服务器
+
+使用能运行 `linux/amd64` 的可信 Linux 服务器，确认 8795 端口空闲，已安装 `curl`、本机 Docker Engine 和支持 `--wait`、[`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value) 的 [Compose 插件](https://docs.docker.com/compose/install/linux/)。请用管理员账号操作。只有更新器需要通过 Docker 套接字[管理宿主机](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)。
+
+```sh
+docker version
+docker compose version
+docker compose ls -a
+docker volume ls --filter name=cochelper
+```
+
+如果已有 COCHelper 项目或数据卷，请先看[已有站点切换说明](docker-hub.md#一份-compose-启动网站和自动更新)，保留原配置和数据卷。每个站点只运行一个更新器。
+
+### 2. 在新服务器上安装
+
+通过 SSH 登录 VPS 后，整段复制执行。目录已存在时命令会停止，避免覆盖旧配置。首次启动需要下载并校验资源。
 
 ```sh
 (
@@ -26,9 +47,24 @@ COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Li
 )
 ```
 
-`prepare` 完成后显示 `Exited (0)`，`viewer` 健康后启动 `updater`。Lucky 可继续转发到 `http://127.0.0.1:8795`。更新器启动时及此后每 10 分钟检查 GHCR 的 `stack-stable`，按同一份发布清单更新程序、美术、装备贴图、数据库、`libg.so` 和更新器自身。新资源先在独立卷校验，沿用原配兵卷。对战和排队期间暂缓切换，失败时尝试回滚。更新器由临时容器接替完成自身升级。
+### 3. 确认启动并访问网站
 
-使用支持 [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value) 的 Compose。进入 `/opt/cochelper-all` 执行 `docker compose run --rm --no-deps updater status` 查看版本。保留 `compose.override.yaml` 和 `.cochelper-stack.json`，重启时用 `docker compose up -d --wait --wait-timeout 600` 自动加载已验证的版本。详见[升级与回退](docker-hub.md#stack-migration)。
+- `prepare` 导入完成后显示 `Exited (0)` 属于正常情况。`viewer` 和 `updater` 都应显示 `healthy`。
+- `/health` 返回 `"live": true` 和 `"engine": "libg"` 表示原生实时战斗已启用。`appVersion` 是程序版本，`resourceVersion` 是游戏资源版本。
+- **用 Lucky 反代**　网站只监听 VPS 本机地址。同机 Lucky 使用宿主机网络时，将反代目标设为 `http://127.0.0.1:8795`，在反代侧启用 HTTPS 和访问控制，无需向公网开放 8795。
+- **用 SSH 直接访问**　在自己的电脑上执行 `ssh -N -L 127.0.0.1:18795:127.0.0.1:8795 user@vps`，将 `user@vps` 换成实际账号和主机。保持终端打开，访问[简体中文界面](http://127.0.0.1:18795/?lang=zh-CN)。
+
+### 查看更新状态与排查问题
+
+```sh
+cd /opt/cochelper-all
+docker compose logs --tail 50 prepare viewer updater
+docker compose run --rm --no-deps updater status
+```
+
+更新器启动时和此后每 10 分钟检查 GHCR 的 `stack-stable`，自动更新程序、美术、装备贴图、游戏数据库、`libg.so` 和更新器自身。新资源会先在独立卷校验，配兵沿用原卷。对战和排队期间暂缓切换，失败时尝试回滚。更新器自身升级由临时容器接替完成。
+
+保留 `compose.yaml`、`compose.override.yaml` 和 `.cochelper-stack.json`。再次启动时，在 `/opt/cochelper-all` 执行 `docker compose up -d --wait --wait-timeout 600`。请勿执行 `down -v`，以免删除数据卷。详见[迁移与回退](docker-hub.md#stack-migration)。
 
 ## 用两个 Docker 镜像启动和开发
 
