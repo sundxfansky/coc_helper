@@ -167,13 +167,15 @@ jobs:
           docker compose -f compose.hub.yaml stop viewer
           sudo install -d -m 700 /opt/cochelper-release-test
           sudo install -m 600 compose.all.yaml /opt/cochelper-release-test/compose.yaml
-          sudo bash -eu <<'SH'
-          cd /opt/cochelper-release-test
-          docker compose -p cochelper-ci up -d --pull never --wait --wait-timeout 600 viewer
-          docker compose -p cochelper-ci run --rm --no-deps --pull never updater migrate
-          docker compose -p cochelper-ci config --quiet
-          docker compose -p cochelper-ci run --rm --no-deps --pull never updater status > status.json
-          SH
+          # Compose run attaches stdin. Keep the test script out of that stream.
+          sudo bash -euc '
+            cd /opt/cochelper-release-test
+            docker compose -p cochelper-ci up -d --pull never --wait --wait-timeout 600 viewer
+            docker compose -p cochelper-ci run -T --rm --no-deps --pull never updater migrate
+            docker compose -p cochelper-ci config --quiet
+            docker compose -p cochelper-ci run -T --rm --no-deps --pull never updater status > status.json
+            test -s status.json
+          ' </dev/null
           sudo cat /opt/cochelper-release-test/status.json | jq -e --slurpfile plan "$RUNNER_TEMP/stack-release.json" \
             '.current == $plan[0] and .health.live and (.pending == null)'
       - name: Publish the complete release as the final step
