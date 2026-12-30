@@ -14,7 +14,7 @@ services:
   prepare:
     <<: *common
     platform: linux/amd64
-    image: ghcr.io/sundxfansky/coc_helper:runtime-19.32.18-40f9ae7c7bb4@sha256:54878c0c5db02ee1d4945031f4020dfb4d9d9e80a38ee0042da6a25069260e58
+    image: ghcr.io/sundxfansky/coc_helper:runtime-19.32.21-4df7de78aa68@sha256:90cc4517753868ff5753faed4562334c3aae100aa5b981b6d88cb950eeea77a4
     network_mode: none
     volumes:
       - runtime:/data/local/tmp
@@ -22,7 +22,7 @@ services:
   viewer:
     <<: *common
     platform: linux/amd64
-    image: ghcr.io/sundxfansky/coc_helper:app-19.32.18
+    image: ghcr.io/sundxfansky/coc_helper:app-19.32.21
     init: true
     restart: unless-stopped
     depends_on:
@@ -34,7 +34,7 @@ services:
       COCHELPER_LIVE_SLOTS: ${COCHELPER_LIVE_SLOTS:-2}
     volumes:
       - runtime:/data/local/tmp:ro
-      - armies:/app/extracts/derived/village-viewer/compositions-190032019
+      - armies:/app/extracts/derived/village-viewer/compositions-190032022
     healthcheck:
       test: ["CMD", "python", "tools/deploy/vps_runtime.py", "health"]
       interval: 15s
@@ -45,7 +45,7 @@ services:
   # Only this service can control Docker. Do not mount the socket in the viewer.
   updater:
     <<: *common
-    image: ghcr.io/sundxfansky/coc_helper:updater-a63a70fc2696a726
+    image: ghcr.io/sundxfansky/coc_helper:updater-e9e7d2b27e0b2809
     init: true
     restart: unless-stopped
     depends_on:

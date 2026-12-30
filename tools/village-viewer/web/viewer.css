@@ -1279,8 +1279,8 @@ body > .view-message { position: fixed; }
 }
 
 /* Dedicated local native viewer. Keep the upstream display on other ports. */
-[data-native-build="190032019"] .native-version { color: var(--accent); font-size: 12px; white-space: nowrap; }
-[data-native-build="190032019"] .attack-title h2 { padding-right: 8px; }
+[data-native-build="190032022"] .native-version { color: var(--accent); font-size: 12px; white-space: nowrap; }
+[data-native-build="190032022"] .attack-title h2 { padding-right: 8px; }
 #native-help { margin: 0; padding: 0 var(--attack-gutter) 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 #replay-seek { width: 100%; min-width: 0; margin: 0; cursor: pointer; accent-color: var(--accent); }
 .inference-panel .replay-progress:has(#replay-pause[hidden]) { grid-template-columns: minmax(0, 1fr) auto; }

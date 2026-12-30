@@ -30,7 +30,8 @@ TH19_CONTENT = "19.32.2"
 # Firecracker Tower level 2 has an empty TownHallLevel in this exact export.
 FIRECRACKER_LEVEL_2 = (TH19_APK, TH19_CONTENT, "buildings:1000108", 808, 2)
 INTL_18 = ("69b2c31a008045f46fd456de1313cd4ba273383c71d273460929e0339920e768", "19.32.15")
-TH19_DATA = {(TH19_APK, TH19_CONTENT), INTL_18}
+INTL_21 = ("e6c57f1b88a34ecb6e331440cbdc62101e30f8f3c7958e89d7d293b91e1612ce", "19.32.20")
+TH19_DATA = {(TH19_APK, TH19_CONTENT), INTL_18, INTL_21}
 WALL_KEY = "buildings:1000010"
 LEVEL_20_WALL_LIMIT = 150
 CRAFTING_STATION = (TH19_APK, TH19_CONTENT, "buildings:1000097", 497, 1)
@@ -64,7 +65,8 @@ def _progression(definition: dict[str, Any], table: str, key: str) -> list[dict[
         required_raw = raw.get("TownHallLevel")
         provenance = definition["entity"]["provenance"]
         if required_raw == "" and (provenance.get("apk_sha256"), provenance.get("content_version"),
-                                    key, csv_row, level) in (FIRECRACKER_LEVEL_2, (*INTL_18, "buildings:1000108", 809, 2)):
+                                    key, csv_row, level) in (FIRECRACKER_LEVEL_2, (*INTL_18, "buildings:1000108", 809, 2),
+                                       (*INTL_21, "buildings:1000108", 809, 2)):
             required_raw = "19"
         if not isinstance(required_raw, str) or not required_raw.isdecimal():
             raise ValueError(f"{key} row {index} has no explicit TownHallLevel")
@@ -96,7 +98,8 @@ def _placement_levels(levels: list[dict[str, int]], placement: dict[str, Any], w
     if 11 <= target < 17 and len(levels) == 1:
         row, = levels
         if (provenance["source_apk_sha256"], provenance["source_content_version"], placement["definition_key"],
-                row["csv_row"], row["level"]) in (CRAFTING_STATION, (*INTL_18, "buildings:1000097", 498, 1)):
+                row["csv_row"], row["level"]) in (CRAFTING_STATION, (*INTL_18, "buildings:1000097", 498, 1),
+                                       (*INTL_21, "buildings:1000097", 498, 1)):
             return [{**row, "required_th": 11}]
     return levels
 
@@ -430,7 +433,7 @@ def generate(jcl: dict[str, Any], target_th: int, mode: str, *, seed: int | None
         result["generation"]["progression_range"] = {"from": start_th, "to": end_th}
     if supercharge is not None:
         result["generation"]["supercharge_level"] = supercharge
-    if "buildings:1000097" in definitions and target_th < 17 and jcl["provenance"]["source_apk_sha256"] in (TH19_APK, INTL_18[0]):
+    if "buildings:1000097" in definitions and target_th < 17 and jcl["provenance"]["source_apk_sha256"] in (TH19_APK, INTL_18[0], INTL_21[0]):
         result["field_provenance"]["generation.crafting_station"] = (
             "The layout already contains the station. Historical crafting phases unlocked it from TH11. "
             + CRAFTING_STATION_EVENT_NOTES

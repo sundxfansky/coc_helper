@@ -7,6 +7,15 @@ from pathlib import Path
 from port import check, differences, load, sha, tree, verify_data
 
 
+def equipment_coverage(result, art, source):
+    # Older runs lack this separate UI index. Do not report all icons as added.
+    path = art / "equipment/index.json"
+    if path.is_file():
+        gear = load(path)
+        check(gear["apk_sha256"] == source["apk_sha256"], "Mixed equipment index")
+        result["equipment"] = gear["images"]
+
+
 def run_coverage(root):
     info, report = verify_data(root)
     result = {
@@ -46,6 +55,7 @@ def run_coverage(root):
                 for k in load(art / "report.json")["static"]
             },
         )
+        equipment_coverage(result, art, info["source"])
     return info["package"], info["source"], result
 
 
@@ -105,6 +115,7 @@ def deployed_coverage(inputs, art, inventory_path, summary_path):
         outsideViewerStyles=dict.fromkeys(summary["art"]["outsideViewerStyles"]),
         static={k: sha(art / "rendered-sprites" / k) for k in report["static"]},
     )
+    equipment_coverage(result, art, source)
     return release["package"], source, result
 
 

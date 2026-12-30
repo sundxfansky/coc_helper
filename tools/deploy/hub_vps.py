@@ -14,17 +14,17 @@ from tempfile import NamedTemporaryFile
 import time
 from urllib.request import ProxyHandler, build_opener
 
-APP = "app-19.32.18"
-RESOURCES = "runtime-19.32.18-40f9ae7c7bb4"
-ARCHIVE = "40f9ae7c7bb4d096ac32e9d424cd0bf065f1f604a840bab922b27087cc9ad0fd"
-LOCAL_ZIP = Path("COCHelper-Runtime-19.32.18.zip")
+APP = "app-19.32.21"
+RESOURCES = "runtime-19.32.21-4df7de78aa68"
+ARCHIVE = "4df7de78aa68c232d29a2ac425ad9a0edcfad27190970fb6a47910879ea36bec"
+LOCAL_ZIP = Path("COCHelper-Runtime-19.32.21.zip")
 INSTALLED = "installed"
 BASE = Path("compose.yaml")
 OVERLAY = Path("compose.override.yaml")
 STATE = Path(".cochelper-hub.json")
 PROJECT = "cochelper"
 HUB_MODE = False
-HUB_COMPOSE = "430f5391ef0c86666900311e69b232711b91c839481919c9f6e84a1ddb8f8dbc"
+HUB_COMPOSE = "f40525640de4afc445d90565736bf82d0863a9431c6cef9b027c81704b8fcdc3"
 # This copy is baked into the dedicated updater, outside the host deployment mount.
 STACK_TEMPLATE = Path("/usr/local/lib/cochelper/compose.all.yaml")
 HUB_REPO = "ghcr.io/sundxfansky/coc_helper"
@@ -33,8 +33,8 @@ UI_PATCH = "45e4210ef29f63b42a7fd124e23c3c170e31589c67cda1ec5155a7a7446f57b8"
 # Keep the original offline installer and the one with build-time app metadata.
 # Never accept a locally modified project just because it has the same service names.
 BASE_COMPOSE_DIGESTS = {
-    "1ebc3f3b0db1697622beca168bbf4bc841729a43702ca9227dd804a43345371a",
-    "86b4762f8852a359a61bf36433a8c088fbb8d796573f9c559ea5ec0da87645c3",
+    "53086d96624894b8ae7a8921de198421eac4b16ba1988b15459c49fe7fdb7857",
+    "4d2a7c50902ad1a599a836902780cd3ee9d78e2c3f8148b8b26595e7d78f3118",
 }
 LOCAL = build_opener(ProxyHandler({}))
 
@@ -142,7 +142,7 @@ def check_repo(value):
 def image_identity(meta, repo, role):
     labels = meta["Config"].get("Labels") or {}
     require(meta["Os"] == "linux" and meta["Architecture"] == "amd64", "Wrong platform")
-    require(labels.get("io.cochelper.component") == role and labels.get("io.cochelper.build") == "190032019",
+    require(labels.get("io.cochelper.component") == role and labels.get("io.cochelper.build") == "190032022",
             "Wrong component or incompatible game build")
     refs = meta.get("RepoDigests") or []
     if repo.count("/") == 1:
@@ -205,7 +205,7 @@ def verify_volume(resources):
         owner = LOCAL_ZIP.stat()
         command = ["--user", f"{owner.st_uid}:{owner.st_gid}",
                    "--mount", f"type=bind,src={LOCAL_ZIP.absolute()},dst=/input.zip,readonly",
-                   "cochelper-viewer:19.32.18", "python", "tools/deploy/vps_runtime.py", "install"]
+                   "cochelper-viewer:19.32.21", "python", "tools/deploy/vps_runtime.py", "install"]
     run("docker", "run", "--pull", "never", "--rm", "--network", "none", "--platform", "linux/amd64",
         "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
         "--mount", "type=volume,src=cochelper_runtime,dst=/data/local/tmp,readonly",
@@ -238,7 +238,7 @@ def http(path):
 
 def health():
     result = json.loads(http("/health"))
-    require(result.get("build") == 190032019 and result.get("runtime") == "docker"
+    require(result.get("build") == 190032022 and result.get("runtime") == "docker"
             and result.get("engine") == "libg" and result.get("live") is True,
             "Unexpected native server")
     return result
@@ -334,7 +334,7 @@ def check_hub_project():
             {"8795/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8795"}]}, "Unexpected viewer port")
     mounts = {(v.get("Name"), v["Destination"], v["RW"]) for v in container["Mounts"]}
     require(mounts == {(PROJECT + "_runtime", "/data/local/tmp", False),
-                       (PROJECT + "_armies", "/app/extracts/derived/village-viewer/compositions-190032019", True)},
+                       (PROJECT + "_armies", "/app/extracts/derived/village-viewer/compositions-190032022", True)},
             "Unexpected standalone viewer volumes")
     slots = [v.split("=", 1)[1] for v in container["Config"]["Env"] if v.startswith("COCHELPER_LIVE_SLOTS=")]
     require(len(slots) == 1, "Unknown live slot configuration")

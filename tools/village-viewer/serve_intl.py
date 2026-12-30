@@ -1,10 +1,22 @@
-"""Dedicated 19.32.18 Home viewer. The upstream CLI and data-only server stay separate."""
+"""Dedicated 19.32.21 Home viewer. The upstream CLI and data-only server stay separate."""
 
 import argparse
 import json
 import os
 import re
 from contextlib import ExitStack
+
+
+def verify_viewer_art(art, inputs, release):
+    """Check the build and linked hero sprites before exposing a native viewer."""
+    from intl_equipment import verify_equipment
+
+    report = json.loads((art / "report.json").read_bytes())
+    sha = release["apk_sha256"]
+    if (report.get("build"), report.get("apk_sha256")) != (release["apk_version_code"], sha):
+        raise ValueError("Artwork does not match the native release")
+    _, stats = verify_equipment(art, inputs / "assets/logic/character_items.csv", sha, decode=False)
+    return stats
 
 
 def forwarded_request(headers):
@@ -32,10 +44,10 @@ def main():
     args = parser.parse_args()
     import game_version
 
-    game_version.VIEWER_RELEASE = game_version.INTL_190032019
+    game_version.VIEWER_RELEASE = game_version.INTERNATIONAL
     import serve
     from app_version import viewer_versions
-    from intl_runtime import prepare_worker
+    from intl_runtime import INPUT, prepare_worker
     from verify_intl import REFERENCE, check_live, checked
 
     class ForwardedViewer(serve.Viewer):
@@ -57,7 +69,8 @@ def main():
             serve.ViewerServer((address, args.port), viewer, live_slots=slots)
         )
         server.layouts = serve.BundledLayouts()
-        art = serve.DERIVED / "village-viewer/apk-190032019"
+        art = serve.DERIVED / "village-viewer" / f"apk-{game_version.VIEWER_RELEASE['apk_version_code']}"
+        verify_viewer_art(art, INPUT, game_version.VIEWER_RELEASE)
         serve.BATTLE_CLIPS = art / "battle-clips"
         serve.REFERENCE_SPRITES = art / "reference-sprites"
         server.sprites = serve.Sprites(None, art / "rendered-sprites")
@@ -75,7 +88,7 @@ def main():
                         "rotate": rotate,
                     }
         server.army_library = serve.CompositionLibrary(
-            serve.DERIVED / "village-viewer/compositions-190032019", server.sprites
+            serve.DERIVED / "village-viewer/compositions-190032022", server.sprites
         )
         if args.container:
             from guest_sessions import GuestSessions
@@ -87,7 +100,8 @@ def main():
         resources.callback(server.live_battles.close)
         doc = json.loads(REFERENCE.read_bytes())
         score = checked(server.replay.run(doc), doc)
-        if not server.replay.live_available or not score["scoreFinalized"]:
+        if (not server.replay.live_available or not score["scoreFinalized"]
+                or score["destruction"] != 100 or score["stars"] != 3):
             raise RuntimeError("Native worker failed the Home Village smoke test")
         if args.container:
             check_live(server.replay, doc, score)

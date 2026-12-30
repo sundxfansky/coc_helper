@@ -17,10 +17,15 @@ enum { MONOTONIC_CLOCK = 1 };
 #define COC_CLIENT_BUILD 180600006
 #endif
 
-#if COC_CLIENT_BUILD == 190032005 || COC_CLIENT_BUILD == 190032019
+#if COC_CLIENT_BUILD == 190032005 || COC_CLIENT_BUILD == 190032019 || COC_CLIENT_BUILD == 190032022
 #define REPLAY_LAYOUT_19_32 1
 enum { AVATAR_SIZE = 0x4c0, CONTEXT_SIZE = 0xa8, CONTEXT_WORLD = 0x18,
-       SCORE_DESTRUCTION = 0x1f8, SCORE_FINALIZED = 0x1e2, PLACE_ATTACKER = 0x1f1a,
+#if COC_CLIENT_BUILD == 190032022
+       SCORE_DESTRUCTION = 0x200, SCORE_FINALIZED = 0x1ea,
+#else
+       SCORE_DESTRUCTION = 0x1f8, SCORE_FINALIZED = 0x1e2,
+#endif
+       PLACE_ATTACKER = 0x1f1a,
        BUILDING_LEVEL = 0x158, REDEPLOY_RECALL = 0x1e50 };
 #elif COC_CLIENT_BUILD == 180600006
 enum { AVATAR_SIZE = 0x488, CONTEXT_SIZE = 0x98, CONTEXT_WORLD = 0x10,
@@ -464,8 +469,8 @@ static enum ReplayDocumentStatus prepare_input(
         return REPLAY_DOCUMENT_INVALID_GLOBALS;
     }
 
-#if COC_CLIENT_BUILD == 190032019
-    // The 19.32.18 loader requires an explicit Hero Hall roster, even when empty.
+#if (COC_CLIENT_BUILD == 190032019 || COC_CLIENT_BUILD == 190032022)
+    // The 19.32.18 and 19.32.21 loaders require an explicit Hero Hall roster, even when empty.
     GameArray *buildings = get_array(&api->json, level, "buildings");
     for (int32_t i = 0; buildings && i < buildings->count; ++i) {
         GameObject *row = buildings->items[i];

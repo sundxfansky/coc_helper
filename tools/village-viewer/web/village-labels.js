@@ -133,7 +133,7 @@ const simplifiedChinese = {
   "Archer Queen":"弓箭女皇","Barbarian King":"野蛮人之王","Dragon Duke":"飞龙公爵","Grand Warden":"大守护者",
   "Minion Prince":"亡灵王子","Royal Champion":"飞盾战神",
   // equipment
-  "Action Figure":"行动玩偶","Archer Puppet":"弓箭手玩偶","Barbarian Puppet":"野蛮人玩偶","Blizzard Axe":"暴风雪战斧",
+  "Action Figure":"行动玩偶","Archer Puppet":"弓箭手玩偶","Barbarian Puppet":"野蛮人玩偶","Blizzard Axe":"暴雪战斧",
   "Cosmic Portal":"星际传送门","Dark Crown":"暗黑王冠","Dark Orb":"暗黑法球","Draconic Counter":"龙之反击",
   "Earthquake Boots":"地震战靴","Electro Boots":"雷电战靴","ElectroAttack":"雷电攻击","Eternal Tome":"永恒之书",
   "Fire Heart":"烈焰之心","Fireball":"火球","Flame Blower":"火焰喷射器","Frost Charm":"冰霜护符","Frozen Arrow":"冰冻箭",

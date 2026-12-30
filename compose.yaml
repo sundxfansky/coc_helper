@@ -15,7 +15,7 @@ x-common: &common
 services:
   prepare:
     <<: *common
-    image: cochelper-viewer:19.32.18
+    image: cochelper-viewer:19.32.21
     network_mode: none
     # Only this one-shot importer can read a ZIP owned by the SSH user (mode 0600).
     user: "0:0"
@@ -23,7 +23,7 @@ services:
     command: ["python", "tools/deploy/vps_runtime.py", "install"]
     volumes:
       - type: bind
-        source: ./COCHelper-Runtime-19.32.18.zip
+        source: ./COCHelper-Runtime-19.32.21.zip
         target: /input.zip
         read_only: true
         bind:
@@ -31,7 +31,7 @@ services:
       - runtime:/data/local/tmp
   viewer:
     <<: *common
-    image: cochelper-viewer:19.32.18
+    image: cochelper-viewer:19.32.21
     build:
       context: .
       target: viewer
@@ -46,7 +46,7 @@ services:
     networks: [backend]
     volumes:
       - runtime:/data/local/tmp:ro
-      - armies:/app/extracts/derived/village-viewer/compositions-190032019
+      - armies:/app/extracts/derived/village-viewer/compositions-190032022
     healthcheck:
       test: ["CMD", "python", "tools/deploy/vps_runtime.py", "health"]
       interval: 15s
@@ -55,7 +55,7 @@ services:
       retries: 4
   gateway:
     <<: *common
-    image: cochelper-gateway:19.32.18
+    image: cochelper-gateway:19.32.21
     build:
       context: .
       target: gateway

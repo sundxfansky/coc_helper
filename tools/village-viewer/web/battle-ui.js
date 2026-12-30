@@ -174,7 +174,7 @@ export function troopBar(container, roster, onChange, reserve) {
   }
   const bar = document.createElement("div");
   bar.className = "troop-bar";
-  const home = container.id === "viewport" && document.documentElement.dataset.nativeBuild === "190032019";
+  const home = container.id === "viewport" && document.documentElement.dataset.nativeBuild === "190032022";
   if (home) bar.classList.add("deployment-strip");
   bar.hidden = true;
   bar.setAttribute("role", "group");

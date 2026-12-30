@@ -79,7 +79,7 @@ class OfflineArt(unittest.TestCase):
     def test_data_servers(self):
         databases = [
             (False, serve.ROOT / ".tools/CoC-CN-19.100.1/game_database"),
-            (True, serve.ROOT / ".tools/intl-inputs/190032019/game_database"),
+            (True, serve.ROOT / ".tools/intl-inputs/190032022/game_database"),
         ]
         self.image(self.refs / "buildings/town_hall_lvl17_t5.png")
         for intl, db in databases:

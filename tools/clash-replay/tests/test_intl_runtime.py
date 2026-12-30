@@ -1,6 +1,7 @@
 """International release selection and replay checks, no local APK or VM required."""
 
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -20,26 +21,44 @@ class InternationalRelease(unittest.TestCase):
         self.root = Path(folder.name)
         self.template = json.loads(verify.REFERENCE.read_bytes())
 
+    @unittest.skipUnless(os.name == "posix", "Requires POSIX process groups")
+    def test_docker_client_stays_alive_for_graceful_quit_on_launcher_interrupt(self):
+        client = self.root / "docker"
+        client.symlink_to(sys.executable)
+        probe = (
+            "import json, os, sys; "
+            "print(json.dumps(dict(status=0, version=1, pid=os.getpid())), flush=True); "
+            "sys.exit(0 if sys.stdin.readline().strip() == 'QUIT' else 1)"
+        )
+        worker = clash_sim._Worker([str(client), "-c", probe])
+        try:
+            self.assertNotEqual(os.getpgrp(), os.getpgid(worker.pid))
+        finally:
+            worker.close()
+        self.assertEqual(worker._process.returncode, 0)
+
     def test_reject_wrong_targets_and_baseline(self):
         with patch.object(clash_sim, "command") as command:
             for folder, abi, build in [
                 (self.root, "arm64-v8a", runtime.BUILD),
                 (self.root, "x86_64", 191000001),
                 (runtime.BRIDGE, "x86_64", runtime.BUILD),
+                (runtime.BRIDGE / "190032019", "x86_64", runtime.BUILD),
+                (runtime.NATIVE, "x86_64", 190032019),
             ]:
                 with self.assertRaises(ValueError):
                     clash_sim.build_worker(folder, abi=abi, client_build=build)
             command.assert_not_called()
             clash_sim.build_worker(self.root, client_build=runtime.BUILD)
             for call in command.call_args_list:
-                self.assertIn("-DCOC_CLIENT_BUILD=190032019", call.args[0])
+                self.assertIn("-DCOC_CLIENT_BUILD=190032022", call.args[0])
 
     def test_identity_mismatch(self):
         with (
             patch.object(
                 runtime,
                 "verify_inputs",
-                return_value=({"apk_version_code": "190032019"}, 130),
+                return_value=({"apk_version_code": "190032022"}, 130),
             ),
             patch.object(runtime, "build_worker"),
             patch.object(runtime, "docker_command", return_value=(["docker"], "fake")),
@@ -66,7 +85,7 @@ class InternationalRelease(unittest.TestCase):
     def test_packaged_worker_uses_verified_direct_linker(self):
         guest = {"kernel": "Linux", "machine": "x86_64", "bridgeBuild": runtime.BUILD}
         with (
-            patch.object(runtime, "verify_inputs", return_value=({"apk_version_code": "190032019"}, 130)),
+            patch.object(runtime, "verify_inputs", return_value=({"apk_version_code": "190032022"}, 130)),
             patch.object(runtime.platform, "system", return_value="Linux"),
             patch.object(runtime.platform, "machine", return_value="x86_64"),
             patch.object(runtime, "verify_portable") as portable,
@@ -145,9 +164,9 @@ class InternationalRelease(unittest.TestCase):
             "document": self.template,
         }
         path.write_text(json.dumps(recording))
-        with self.assertRaisesRegex(ValueError, "19.32.18"):
+        with self.assertRaisesRegex(ValueError, "19.32.21"):
             verify.load_case(path)
-        recording["build"] = "19.32.18"
+        recording["build"] = "19.32.21"
         path.write_text(json.dumps(recording))
         self.assertEqual(verify.load_case(path), (self.template, None))
 

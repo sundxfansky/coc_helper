@@ -9,7 +9,7 @@ if (root.dataset.guest) {
   document.getElementById("guest-name").textContent = t("guest_name", {id:root.dataset.guest.slice(0, 8)});
   document.getElementById("guest-id").textContent = root.dataset.guest;
 }
-const nativeHome = root.dataset.nativeBuild === "190032019";
+const nativeHome = root.dataset.nativeBuild === "190032022";
 const deploymentPage = nativeHome && Boolean(document.getElementById("viewport"));
 const defaults = {theme:"dark", background:"auto", dim:20, grid:!nativeHome, motion:false,
   numbers:false, troopBar:nativeHome || smallScreen.matches, troopSize:100};

@@ -17,8 +17,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import bundle
 from vps_runtime import PUBLISHED_ARCHIVE
 
-APP = "app-19.32.18"
-RUNTIME = "runtime-19.32.18-" + PUBLISHED_ARCHIVE[:12]
+APP = "app-19.32.21"
+RUNTIME = "runtime-19.32.21-" + PUBLISHED_ARCHIVE[:12]
 ROOT = bundle.ROOT
 sys.path.insert(0, str(ROOT / "tools/village-viewer"))
 from app_version import VERSION, source_version
@@ -43,9 +43,9 @@ def source_label(repository):
 def runtime_context(archive, target):
     """Use a fresh, positive-list context. Do not change the app's .dockerignore."""
     if bundle.digest(bundle.regular(archive)) != PUBLISHED_ARCHIVE:
-        raise ValueError("Only the verified 19.32.18 private ZIP may be packaged")
+        raise ValueError("Only the verified 19.32.21 private ZIP may be packaged")
     for name in ("tools/deploy/vps_runtime.py", "tools/deploy/bundle.py",
-                 "tools/clash-replay/portable_runtime.py"):
+                 "tools/clash-replay/portable_runtime.py", "tools/village-viewer/intl_equipment.py"):
         dest = target / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(bundle.regular(ROOT / name), dest)
@@ -73,7 +73,7 @@ def build_app(repository, revision, ndk=None):
             from clash_sim import build_worker
             from intl_runtime import CONTAINER_BRIDGE_SHA256
             directory = Path(folder)
-            build_worker(directory, ndk=ndk, client_build=190032019)
+            build_worker(directory, ndk=ndk, client_build=190032022)
             bridge = bundle.regular(directory / "libclash_sim.so")
             # Android clang records its own host build options in .comment. Exclude
             # just that metadata before pinning the entire deployed ELF on both hosts.
@@ -159,7 +159,7 @@ def repository_visibility(repository, username, secret, *, create_public=False):
         hub_request(collection, headers={**headers, "Content-Type": "application/json"},
                     data=json.dumps({"name": name, "namespace": namespace, "registry": "docker.io",
                                      "is_private": False,
-                                     "description": "COCHelper 19.32.18 · linux/amd64"}).encode())
+                                     "description": "COCHelper 19.32.21 · linux/amd64"}).encode())
         details = hub_request(path, headers=headers)
     if (not isinstance(details, dict) or not isinstance(details.get("is_private"), bool)
             or details.get("namespace") != namespace or details.get("name") != name):
@@ -171,7 +171,7 @@ def tags_for(image, role):
     if image.get("Os") != "linux" or image.get("Architecture") != "amd64":
         raise ValueError("Expected a linux/amd64 image")
     labels = image["Config"].get("Labels") or {}
-    if labels.get("io.cochelper.component") != role or labels.get("io.cochelper.build") != "190032019":
+    if labels.get("io.cochelper.component") != role or labels.get("io.cochelper.build") != "190032022":
         raise ValueError("Incorrect component or game build")
     if role == "runtime":
         if labels.get("io.cochelper.archive") != PUBLISHED_ARCHIVE:

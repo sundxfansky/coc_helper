@@ -855,7 +855,7 @@ let spellPreview;
 let spellCursor;
 const motion = actorMotion();
 const clips = battleClips(renderSoon, undefined, undefined, invalidateWorld);
-const villageMotion = document.documentElement.dataset.nativeBuild === "190032019";
+const villageMotion = document.documentElement.dataset.nativeBuild === "190032022";
 let villageTimer;
 if (villageMotion) {
   document.addEventListener("visibilitychange", renderSoon);

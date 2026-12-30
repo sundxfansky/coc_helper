@@ -219,7 +219,7 @@ int clash_live_visual(ClashSession *session, int32_t target_tick, const char *co
                       ClashCommandReceipts *receipts, ClashProjectileCapture *projectiles, ClashDefenseCapture *defenses,
                       ClashActorVisual **visuals);
 int32_t clash_recalled_groups(ClashSession *session, ClashRecallGroup *groups, int32_t capacity);
-#if COC_CLIENT_BUILD == 190032019 && !defined(CLASH_EXTERNAL_BRIDGE)
+#if (COC_CLIENT_BUILD == 190032019 || COC_CLIENT_BUILD == 190032022) && !defined(CLASH_EXTERNAL_BRIDGE)
 /* A fallen hero remains in the world at its exact Revive position. */
 typedef struct {
     int32_t id, x, y;

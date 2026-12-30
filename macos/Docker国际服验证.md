@@ -1,3 +1,5 @@
+> **当前版本**　[国际服 19.32.21 验证与启动](国际服19.32.21验证.md)。以下为历史版本记录。
+
 # Mac Docker 验证记录 · 国际服 19.32.18
 
 2026 年 12 月 14 日，在 Apple Silicon 本机实测。Colima 使用 VZ 运行 ARM64 Linux 虚拟机，QEMU 执行 `linux/amd64` 容器中的 x86-64 指令。Docker CLI、Colima 与 Lima 安放在项目 `.tools/docker-local`，专用虚拟机的本地状态在 `~/.local/share/cochelper/vm`。两颗虚拟 CPU、2 GiB 内存、12 GiB 稀疏数据盘。未切换系统 Docker 上下文。检测容器无网络，文件系统和输入目录只读。没有启动完整游戏客户端。

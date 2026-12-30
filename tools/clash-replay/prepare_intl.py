@@ -1,4 +1,4 @@
-"""Prepare data and worker inputs for international 190032019, not a native engine."""
+"""Prepare pinned international data and worker inputs from a local APK."""
 
 import argparse
 import hashlib
@@ -14,19 +14,34 @@ from run_standalone import LIBRARIES, write_engine_assets
 
 sys.path.insert(0, str(ROOT / "tools/village-viewer"))
 from cn_profile import compile_profile, parse_profile, serialize
-from game_version import INTL_190032019 as RELEASE
+from game_version import INTL_RELEASES
 
+# The separate ARM probe in tests/check_intl.py still targets 19.32.18.
+# The importer below selects a version by its exact APK digest.
 OUTPUT = ROOT / ".tools/intl-inputs/190032019"
 ARM_HASH = "ff8fbc5eb2b828334834ff2ca32c87e80a79cd97b5b63063001dba5a3c165ff7"
 X86_HASH = "ac73e586a6f0fccf8d4e70eb0145eec00e41247b49badbec3ade8ea2f7979dc1"
+LIBG_HASHES = {
+    190032019: (ARM_HASH, X86_HASH),
+    190032022: (
+        "fe2f715a0e2239afec39e9132010c2353bee117614ad9ccf2e98adbb339a72ff",
+        "2e915c2921e63705d5abc1b19aa49f85a1026167fafb2ee658288391c1ad4f70",
+    ),
+}
+BY_APK = {release["apk_sha256"]: release for release in INTL_RELEASES}
 
 
-def prepare(apk, output):
-    require(not output.exists(), "Use a new directory, not an existing release")
+def prepare(apk, output=None):
+    digest = sha(apk)
+    require(digest in BY_APK, "Expected a pinned international APK")
+    release = BY_APK[digest]
+    code = release["apk_version_code"]
+    if output is None:
+        output = ROOT / ".tools/intl-inputs" / str(code)
+    require(not output.exists() and not output.is_symlink(), "Use a new directory, not an existing release")
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as tmp, apk.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        require(digest == RELEASE["apk_sha256"], "Expected international 19.32.18")
+        require(hashlib.file_digest(stream, "sha256").hexdigest() == digest, "APK changed during import")
         stage = Path(tmp) / "stage"
         dest = Path(tmp) / "inputs"
         dest.mkdir()
@@ -35,13 +50,13 @@ def prepare(apk, output):
                 archive,
                 stage,
                 apk.name,
-                RELEASE["apk_version"],
-                str(RELEASE["apk_version_code"]),
+                release["apk_version"],
+                str(code),
                 digest,
             )
             require(
-                meta["content_version"] == RELEASE["content_version"]
-                and meta["content_root_sha1"] == RELEASE["fingerprint_sha"]
+                meta["content_version"] == release["content_version"]
+                and meta["content_root_sha1"] == release["fingerprint_sha"]
                 and meta["csv_counts"] == {"logic": 95, "client": 26},
                 "Content mismatch",
             )
@@ -55,7 +70,7 @@ def prepare(apk, output):
                     "Fingerprint mismatch: " + key,
                 )
             libs = {}
-            for abi, expected in [("arm64-v8a", ARM_HASH), ("x86_64", X86_HASH)]:
+            for abi, expected in zip(("arm64-v8a", "x86_64"), LIBG_HASHES[code], strict=True):
                 folder = dest / "lib" / abi
                 folder.mkdir(parents=True)
                 for name in LIBRARIES:
@@ -67,7 +82,7 @@ def prepare(apk, output):
         raw = stage / "raw_csv"
         manifest = json.loads((raw / "manifest.json").read_bytes())
         write_engine_assets(dest / "assets", raw, manifest, effects)
-        prepare_database(stage, provenance=RELEASE)
+        prepare_database(stage, provenance=release)
         db = dest / "game_database"
         (stage / "game_database").rename(db)
         data = json.loads((db / "manifest.json").read_bytes())
@@ -110,7 +125,7 @@ def prepare(apk, output):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apk", type=Path, required=True)
-    p.add_argument("--output", type=Path, default=OUTPUT)
+    p.add_argument("--output", type=Path)
     args = p.parse_args()
     info = prepare(args.apk, args.output)
     print(json.dumps({k: v for k, v in info.items() if k != "files"}, indent=2))

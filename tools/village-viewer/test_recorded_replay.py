@@ -11,7 +11,7 @@ from replay_view import ReplayView, checked_actor_visuals, checked_exits, score_
 
 class RecordedReplayTests(unittest.TestCase):
     def setUp(self):
-        # A fixed raw document for adapter tests, not a reference score for 19.32.18.
+        # A fixed raw document for adapter tests, not a reference score for 19.32.21.
         self.document = json.loads((ROOT / "examples/reference-19.32.4/attack.json").read_bytes())
 
     def test_home_score_ignores_walls_and_counts_each_destroyed_building_once(self):
@@ -152,6 +152,26 @@ class RecordedReplayTests(unittest.TestCase):
 
         self.assertEqual([(row["count"], row["level"]) for row in inventory["roster"]], [(3, 9), (1, 1), (1, 1)])
         self.assertEqual(inventory["spends"], [[5, 0], [8, 1]])
+
+    def test_reserve_uses_recorded_equipment_slots_and_pet_even_without_any_activations(self):
+        king, queen = 28_000_000, 28_000_001
+        axe, passive, pet = 90_000_063, 90_000_005, 73_000_001
+        attacker = {"home_village_hero_line_up": [king, queen],
+                    "character_item_equipped_characters": [{"f": passive, "s": king}, {"f": axe, "s": king},
+                                                          {"f": 99, "s": queen}],
+                    "character_item_equipped_slots": [{"id": axe, "cnt": 0}, {"id": passive, "cnt": 1}],
+                    "character_item_upgrades": [{"id": axe, "cnt": 32}],
+                    "pets": [{"f": king, "s": pet}], "pet_upgrades": [{"id": pet, "cnt": 3}]}
+        groups = {"heroes": {"Barbarian King": {}, "Archer Queen": {}},
+                  "equipment": {"Blizzard Axe": {"nativeId": axe}, "Passive": {"nativeId": passive}},
+                  "pets": {"Pet": {"nativeId": pet, "nativeLevels": {6: 4}}}}
+        inventory = recording_inventory({"attacker": attacker, "cmd": []}, [], groups)
+        first, second = inventory["roster"]
+        self.assertEqual(first["hero"], {"equipment": [{"id": "Blizzard Axe", "level": 33},
+                                                        {"id": "Passive", "level": 1}],
+                                         "pet": {"id": "Pet", "level": 6}})
+        self.assertNotIn("hero", second)
+        self.assertEqual(inventory["spends"], [])
 
     def test_rejects_an_invalid_placement_or_out_of_range_command(self):
         row, = self.document["level"]["buildings"]

@@ -240,7 +240,7 @@ python3 -B -m unittest discover -s tools/village-viewer -p 'test_*.py'
 node --test --test-isolation=none 'tools/village-viewer/test-*.mjs'
 ```
 
-With the 19.32.18 native viewer running on port 8795, use Chrome and Node with Playwright to check touch deployment, timeline controls, two synchronized attacks and the recording round trip. Wait for any live battle to finish first.
+With the 19.32.21 native viewer running on port 8795, use Chrome and Node with Playwright to check touch deployment, timeline controls, two synchronized attacks and the recording round trip. Wait for any live battle to finish first.
 
 ```sh
 node tools/village-viewer/check-deployment-bar.cjs

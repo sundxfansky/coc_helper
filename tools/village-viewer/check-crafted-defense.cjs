@@ -1,4 +1,4 @@
-// Browser regression for the 19.32.18 active crafted-defense season.
+// Browser regression for the 19.32.21 active crafted-defense season.
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 const base = 'http://127.0.0.1:' + (process.env.COCHELPER_TEST_PORT || '8795');
@@ -14,7 +14,7 @@ async function main() {
     const page = await browser.newPage({viewport: {width: 1366, height: 900}});
     page.setDefaultTimeout(15000);
     const health = await page.request.get(base + '/health');
-    assert.equal((await health.json()).build, 190032019);
+    assert.equal((await health.json()).build, 190032022);
     await page.goto(base + '/?lang=zh-CN');
     await page.waitForFunction(() => document.querySelector('#layout-select').title.includes('50 × 50'));
 

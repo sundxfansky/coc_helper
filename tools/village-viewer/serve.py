@@ -67,7 +67,7 @@ def clip_index(versions, *, include_sources=True):
     data = {"version": 1, "actors": {}, "buildings": {}, "settings": {}, "sheets": {}}
     for path, version in versions:
         try:
-            if path.name == "index.json" and path.parent.parent.name == "apk-190032019":
+            if path.name == "index.json" and path.parent.parent.name == "apk-190032022":
                 pack, _ = troop_pack(path, version)
             else:
                 pack = json.loads(path.read_bytes())
@@ -415,7 +415,7 @@ class Layouts(LayoutPreviews):
 def to_jcl(data):
     if not isinstance(data, dict):
         raise MessageError("invalid_layout_document")
-    if GAME_PROVENANCE["apk_version_code"] == 190032019:
+    if GAME_PROVENANCE["apk_version_code"] == 190032022:
         from intl_layout import home_layout
         return home_layout(data, DATABASE)
     if data.get("format") == "json-clash-layout":
@@ -605,7 +605,7 @@ def compositions(sprites):
                 bearings[source_id] = 1
     catalogue = battle_art()
     index = BATTLE_CLIPS / "index.json"
-    if BATTLE_CLIPS.parent.name == "apk-190032019" and index.is_file():
+    if BATTLE_CLIPS.parent.name == "apk-190032022" and index.is_file():
         try:
             _, spans = troop_pack(index, index.stat().st_mtime_ns)
         except (OSError, ValueError):
@@ -682,7 +682,7 @@ class Viewer(BaseHTTPRequestHandler):
             if path == "/replay-stage":
                 body = body.replace(b"<html ", b"<html data-replay-stage ", 1)
             elif hasattr(self.server, "native_info"):
-                body = body.replace(b"<html ", b'<html data-native-build="190032019" data-layout-links ', 1)
+                body = body.replace(b"<html ", b'<html data-native-build="190032022" data-layout-links ', 1)
             cookie = None
             if self.server.guests:
                 owner, cookie = self.server.guests.page(self.headers)
@@ -1130,7 +1130,7 @@ def main():
     parser.add_argument("--resident-runtime", type=Path, help="local Bionic archive or RL rootfs.tar for Docker")
     parser.add_argument("--resident-data", type=Path, help="restore viewer data from the RL workspace.tar.gz")
     profiles = parser.add_mutually_exclusive_group()
-    profiles.add_argument("--intl-database", type=Path, help="International 19.32.18 data only, no native worker")
+    profiles.add_argument("--intl-database", type=Path, help="International 19.32.21 data only, no native worker")
     profiles.add_argument("--cn-database", type=Path, help="CN 19.100.1 game_database; offline Home editor and optional approximate comparisons only")
     args = parser.parse_args()
     database = args.intl_database or args.cn_database

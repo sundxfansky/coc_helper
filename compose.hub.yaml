@@ -14,14 +14,14 @@ x-common: &common
 services:
   prepare:
     <<: *common
-    image: ${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:-ghcr.io/sundxfansky/coc_helper}}:runtime-19.32.18-40f9ae7c7bb4
+    image: ${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:-ghcr.io/sundxfansky/coc_helper}}:runtime-19.32.21-4df7de78aa68
     pull_policy: ${COCHELPER_RUNTIME_PULL_POLICY:-missing}
     network_mode: none
     volumes:
       - runtime:/data/local/tmp
   viewer:
     <<: *common
-    image: ${COCHELPER_REPOSITORY:-ghcr.io/sundxfansky/coc_helper}:${COCHELPER_APP_TAG:-app-19.32.18}
+    image: ${COCHELPER_REPOSITORY:-ghcr.io/sundxfansky/coc_helper}:${COCHELPER_APP_TAG:-app-19.32.21}
     init: true
     restart: unless-stopped
     environment:
@@ -31,7 +31,7 @@ services:
         condition: service_completed_successfully
     volumes:
       - runtime:/data/local/tmp:ro
-      - armies:/app/extracts/derived/village-viewer/compositions-190032019
+      - armies:/app/extracts/derived/village-viewer/compositions-190032022
     ports:
       - "127.0.0.1:${COCHELPER_PORT:-8795}:8795"
     healthcheck:

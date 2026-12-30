@@ -237,7 +237,7 @@ python3 -B -m unittest discover -s tools/village-viewer -p 'test_*.py'
 node --test --test-isolation=none 'tools/village-viewer/test-*.mjs'
 ```
 
-Une fois le serveur natif 19.32.18 lancé sur le port 8795, attends la fin du combat en cours. Utilise Chrome et Node.js avec Playwright pour tester le déploiement tactile, la chronologie, la comparaison de deux attaques et l’export puis la réouverture d’un replay.
+Une fois le serveur natif 19.32.21 lancé sur le port 8795, attends la fin du combat en cours. Utilise Chrome et Node.js avec Playwright pour tester le déploiement tactile, la chronologie, la comparaison de deux attaques et l’export puis la réouverture d’un replay.
 
 ```sh
 node tools/village-viewer/check-deployment-bar.cjs

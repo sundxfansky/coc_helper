@@ -1,4 +1,4 @@
-// Run with the native 19.32.18 launcher on 8795. Each case uses a fresh
+// Run with the native 19.32.21 launcher on 8795. Each case uses a fresh
 // Chrome profile. No saved army is created.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
@@ -305,7 +305,7 @@ async function main() {
       });
       page.on('pageerror', e => errors.push(e.message));
       const response = await page.request.get(base + '/health');
-      assert.equal((await response.json()).build, 190032019);
+      assert.equal((await response.json()).build, 190032022);
       await page.goto(base + '/?lang=zh-CN');
       await ready(page);
       await page.locator(first).waitFor();

@@ -1,4 +1,4 @@
-"""Recover troop geometry for the international 19.32.18 battle atlas."""
+"""Recover troop geometry for the international 19.32.21 battle atlas."""
 
 import csv
 import json

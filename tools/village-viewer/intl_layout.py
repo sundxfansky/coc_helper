@@ -1,9 +1,9 @@
-"""Rebind only Home Village geometry to verified 19.32.18 database definitions."""
+"""Rebind only Home Village geometry to verified 19.32.21 database definitions."""
 
 import json
 from copy import deepcopy
 
-from game_version import INTL_190032019
+from game_version import INTL_190032022
 from jcl_layout import RUNTIME_ALIASES_19, _definition, _placement_with_alias
 
 
@@ -11,10 +11,10 @@ def home_layout(record, database):
     manifest = json.loads((database / "manifest.json").read_bytes())
     release = manifest["provenance"]
     if (
-        release["apk_sha256"] != INTL_190032019["apk_sha256"]
-        or release["content_version"] != INTL_190032019["content_version"]
+        release["apk_sha256"] != INTL_190032022["apk_sha256"]
+        or release["content_version"] != INTL_190032022["content_version"]
     ):
-        raise ValueError("Expected international 19.32.18 layout data")
+        raise ValueError("Expected international 19.32.21 layout data")
     if record.get("format") == "json-clash-village":
         source = record["source_layout"]
     elif record.get("format") == "json-clash-layout":

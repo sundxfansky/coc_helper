@@ -36,7 +36,7 @@ CN = None
 
 
 def international():
-    return CN is not None and CN["source"]["apk_version_code"] == "190032019"
+    return CN is not None and CN["source"]["apk_version_code"] == "190032022"
 
 
 def profile_fields():

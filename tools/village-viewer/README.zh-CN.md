@@ -185,7 +185,7 @@ python3 -B -m unittest discover -s tools/village-viewer -p 'test_*.py'
 node --test --test-isolation=none 'tools/village-viewer/test-*.mjs'
 ```
 
-在 8795 启动国际服 19.32.18 原生版，等当前战斗结束后，用 Chrome 和安装了 Playwright 的 Node.js 测试触屏下兵、时间轴、双局同步和录像导入导出。
+在 8795 启动国际服 19.32.21 原生版，等当前战斗结束后，用 Chrome 和安装了 Playwright 的 Node.js 测试触屏下兵、时间轴、双局同步和录像导入导出。
 
 ```sh
 node tools/village-viewer/check-deployment-bar.cjs

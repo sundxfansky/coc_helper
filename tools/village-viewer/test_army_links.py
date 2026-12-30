@@ -96,7 +96,7 @@ class ArmyLinkTests(unittest.TestCase):
                 compile_attack({}, {"objects": []}, army, orders, self.library)
 
 
-@unittest.skipUnless(BUILD == "19.32.18" and (DATABASE / "manifest.json").is_file(), "Requires international 19.32.18 data")
+@unittest.skipUnless(BUILD == "19.32.21" and (DATABASE / "manifest.json").is_file(), "Requires international 19.32.21 data")
 class PreparedArmyLinkTests(unittest.TestCase):
     def test_planned_and_live_attacks_use_the_imported_loadout(self):
         library = CompositionLibrary(Path("no-saved-armies"), serve.Sprites(None, None))

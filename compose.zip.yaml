@@ -1,14 +1,14 @@
 # Use with compose.hub.yaml when the original runtime ZIP is available locally.
 services:
   prepare:
-    image: ${COCHELPER_REPOSITORY:-ghcr.io/sundxfansky/coc_helper}:${COCHELPER_APP_TAG:-app-19.32.18}
+    image: ${COCHELPER_REPOSITORY:-ghcr.io/sundxfansky/coc_helper}:${COCHELPER_APP_TAG:-app-19.32.21}
     user: "0:0"
     # The ZIP may be owned by the host account with mode 0600. Keep both bindings scoped.
     cap_add: [DAC_OVERRIDE]
     command: ["python", "tools/deploy/vps_runtime.py", "install", "--pinned"]
     volumes:
       - type: bind
-        source: ${COCHELPER_RUNTIME_ZIP:-./COCHelper-Runtime-19.32.18.zip}
+        source: ${COCHELPER_RUNTIME_ZIP:-./COCHelper-Runtime-19.32.21.zip}
         target: /input.zip
         read_only: true
         bind:

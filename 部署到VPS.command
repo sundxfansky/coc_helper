@@ -3,7 +3,7 @@
 set -eu
 set -o pipefail
 cd "${0:A:h}"
-release=COCHelper-VPS-19.32.18-amd64
+release=COCHelper-VPS-19.32.21-amd64
 archive="$release.tar"
 open_tunnel=1
 if [[ ${1:-} == --no-tunnel ]]; then

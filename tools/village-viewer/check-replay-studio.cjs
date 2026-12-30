@@ -1,4 +1,4 @@
-// Exercises the 19.32.18 launcher, native planning and both Replay Studio stages.
+// Exercises the 19.32.21 launcher, native planning and both Replay Studio stages.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const {chromium} = require('playwright');
@@ -26,7 +26,7 @@ async function main() {
   };
   try {
     const health = await (await page.request.get(base+'/health')).json();
-    assert.equal(health.build, 190032019);
+    assert.equal(health.build, 190032022);
     await page.goto(base+'/?lang=zh-CN');
     await page.locator('#view-subtitle').filter({hasText:'个物件'}).waitFor();
     await page.locator('#view-message').waitFor({state:'hidden'});
@@ -99,8 +99,9 @@ async function main() {
     await page.locator('#rs-export').click();
     const [download] = await Promise.all([page.waitForEvent('download'),page.locator('#rs-popup button').filter({hasText:'JSON'}).last().click()]);
     const recording = JSON.parse(await fs.readFile(await download.path(),'utf8'));
-    assert.equal(recording.build, '19.32.18');
+    assert.equal(recording.build, '19.32.21');
     assert.equal(recording.document.cmd[0].c.base.t, 100);
+    if (process.env.STUDIO_CHECK_DIR) await download.saveAs(process.env.STUDIO_CHECK_DIR + '/edited.recording.json');
     await page.locator('#rs-open').click();
     const imported = await studioCall('import', () => page.locator('#rs-popup input[type=file]').setInputFiles({
       name:'edited.recording.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(recording)),

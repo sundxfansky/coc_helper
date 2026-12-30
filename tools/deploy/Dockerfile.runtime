@@ -1,11 +1,12 @@
-# Built from the five-file private context produced by images.py, never from Git.
+# Built from the six-file private context produced by images.py, never from Git.
 FROM python:3.12-slim-bookworm
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY tools/deploy/bundle.py tools/deploy/vps_runtime.py tools/deploy/
 COPY tools/clash-replay/portable_runtime.py tools/clash-replay/
+COPY tools/village-viewer/intl_equipment.py tools/village-viewer/
 COPY input.zip /input.zip
 LABEL io.cochelper.component=runtime \
-      io.cochelper.build=190032019 \
-      io.cochelper.archive=40f9ae7c7bb4d096ac32e9d424cd0bf065f1f604a840bab922b27087cc9ad0fd
+      io.cochelper.build=190032022 \
+      io.cochelper.archive=4df7de78aa68c232d29a2ac425ad9a0edcfad27190970fb6a47910879ea36bec
 CMD ["python", "tools/deploy/vps_runtime.py", "install", "--pinned"]

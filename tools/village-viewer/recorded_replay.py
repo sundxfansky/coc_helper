@@ -224,10 +224,44 @@ def recording_upgrades(attacker):
     return levels
 
 
+def recording_loadouts(attacker, groups):
+    """Use the recorded slots, including passive items that never fire an ability."""
+    def pairs(field, first, second):
+        rows = attacker.get(field, [])
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict) and type(row.get(first)) is int and type(row.get(second)) is int:
+                    yield row[first], row[second]
+
+    items = {}
+    for group, upgrades in (("equipment", "character_item_upgrades"), ("pets", "pet_upgrades")):
+        levels = dict(pairs(upgrades, "id", "cnt"))
+        items[group] = {}
+        for name, item in groups.get(group, {}).items():
+            identity = item.get("nativeId")
+            native = levels.get(identity, 0) + 1
+            level = next((n for n, index in item.get("nativeLevels", {}).items() if index == native), native)
+            items[group][identity] = {"id": name, "level": level}
+
+    slots = dict(pairs("character_item_equipped_slots", "id", "cnt"))
+    gear = pairs("character_item_equipped_characters", "f", "s")
+    loadouts = {}
+    for identity, owner in sorted(gear, key=lambda pair: slots.get(pair[0], 2)):
+        if item := items["equipment"].get(identity):
+            equipped = loadouts.setdefault(owner, {"equipment": []})["equipment"]
+            if len(equipped) < 2 and item not in equipped:
+                equipped.append(item)
+    for owner, identity in pairs("pets", "f", "s"):
+        if pet := items["pets"].get(identity):
+            loadouts.setdefault(owner, {"equipment": []})["pet"] = pet
+    return loadouts
+
+
 def recording_inventory(document, orders, groups):
     """Project the saved attack roster and the events that spend it."""
     attacker = document["attacker"]
     levels = recording_upgrades(attacker)
+    loadouts = recording_loadouts(attacker, groups)
     roster, slots = [], {}
     for kind, group in (("troop", "units"), ("hero", "heroes"), ("spell", "spells"), ("siege", "sieges")):
         if kind == "hero":
@@ -245,7 +279,10 @@ def recording_inventory(document, orders, groups):
             visual_level = next((level for level, native in groups[group][key].get("nativeLevels", {}).items()
                                  if native == native_level), native_level)
             slots[kind, key] = len(roster)
-            roster.append({"kind": kind, "source_id": key, "level": visual_level, "count": count})
+            entry = {"kind": kind, "source_id": key, "level": visual_level, "count": count}
+            if kind == "hero" and source in loadouts:
+                entry["hero"] = loadouts[source]
+            roster.append(entry)
 
     # A directly deployed garrison spends one card, regardless of the troop count.
     if any(order.get("kind") == "castle" for order in orders):

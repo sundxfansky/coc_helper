@@ -14,6 +14,6 @@ if ! docker compose -f compose.yaml up -d --no-build --pull never --wait --wait-
     exit 1
 fi
 docker compose -f compose.yaml port gateway 8795 | grep -Fx '127.0.0.1:8795'
-printf '%s\n' 'COCHelper 19.32.18 is ready. Connect from your own computer:' \
+printf '%s\n' 'COCHelper 19.32.21 is ready. Connect from your own computer:' \
   'ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18795:127.0.0.1:8795 user@vps' \
   'http://127.0.0.1:18795/?lang=zh-CN'

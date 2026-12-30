@@ -46,7 +46,7 @@ class DeployedHero:
             if serial == self.actor:
                 if self.exit_reason == 2 and tick is not None:
                     # The live return sample is one tick after redeployment.
-                    # 19.32.18 accepts powers on the second four-tick boundary
+                    # 19.32.21 accepts powers on the second four-tick boundary
                     # after that command. Recall cannot shorten a cooldown.
                     self.ready_at = max(self.ready_at, ((tick + 3) // 4 + 1) * 4)
                 hp, maximum = row[4:6] if len(row) >= 6 else (-1, -1)

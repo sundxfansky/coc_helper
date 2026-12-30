@@ -1,4 +1,4 @@
-// Run with the 19.32.18 native launcher on 8795. This uses an in-memory
+// Run with the 19.32.21 native launcher on 8795. This uses an in-memory
 // army file and only closes sessions started by this check. Pass --hide-layers
 // to repeat the desktop flow without rendering actors, HP or spells in the replay.
 const assert = require("node:assert/strict");
@@ -13,7 +13,7 @@ const army = {
   units: [{id: 4000005, level: 1, count: 2}, {id: 4000059, level: 1, count: 1}],
   heroes: [
     {id: king, level: 115, equipment: [{id: "Blizzard Axe", level: 33}, {id: "Earthquake Boots", level: 18}]},
-    {id: queen, level: 1, equipment: [{id: "Archer Puppet", level: 1}]},
+    {id: queen, level: 1, equipment: [{id: "Archer Puppet", level: 1}, {id: "Frozen Arrow", level: 1}]},
   ],
   spells: [{id: revive, level: 5, count: 2}], sieges: [], squads: [],
 };
@@ -27,10 +27,37 @@ async function check(browser, mobile) {
   const card = source => page.locator('#composition-units button[data-source="' + source + '"]');
   const tap = locator => mobile ? locator.tap() : locator.click();
   const shot = async name => {
-    if (process.env.HERO_SCREENSHOTS) await page.screenshot({
-      path: path.join(process.env.HERO_SCREENSHOTS, viewport.width + "-" + name + ".png"),
-    });
+    if (!process.env.HERO_SCREENSHOTS) return;
+    const base = path.join(process.env.HERO_SCREENSHOTS, viewport.width + "-" + name);
+    await page.screenshot({path: base + ".png"});
+    const bar = page.locator(".troop-bar:visible").first();
+    if (await bar.isVisible()) await bar.screenshot({path: base + "-bar.png"});
   };
+  const checkGear = async (owner, expected) => {
+    const badges = owner.locator('.unit-loadout-item[data-kind="equipment"]');
+    assert.equal(await badges.count(), Object.keys(expected).length);
+    const items = await badges.evaluateAll(async badges => Promise.all(badges.map(async badge => {
+      const img = badge.querySelector("img");
+      if (img) await img.decode();
+      const bounds = badge.getBoundingClientRect();
+      const strip = badge.closest(".unit-loadout");
+      return {id: badge.dataset.item, left: badge.dataset.remaining, title: badge.title,
+        icon: img?.naturalWidth, visible: bounds.width >= 16 && bounds.height >= 16 &&
+          getComputedStyle(strip).clipPath === "none" && strip.offsetWidth > 1,
+        number: getComputedStyle(badge, "::after").content,
+        gray: getComputedStyle(badge).filter.includes("grayscale")};
+    })));
+    assert.deepEqual(items.map(item => item.id), Object.keys(expected));
+    for (const item of items) {
+      const n = expected[item.id];
+      assert.ok(item.icon && item.visible, JSON.stringify(item));
+      assert.equal(item.left, n === null ? undefined : String(n));
+      assert.equal(item.gray, n === 0);
+      assert.equal(item.number, n ? JSON.stringify(String(n)) : "none");
+      assert.ok(item.title.includes(n === null ? "被动" : n ? `剩余 ${n} 次` : "已用完"));
+    }
+  };
+  const kingGear = (n, owner = card(king)) => checkGear(owner, {"Blizzard Axe": n, "Earthquake Boots": n === 3 ? 1 : 0});
   const wait = async (condition, message) => {
     const start = Date.now();
     while (!condition()) {
@@ -76,13 +103,27 @@ async function check(browser, mobile) {
   const portrait = (source, status) => card(source).and(page.locator('[data-hero-state="' + status + '"]'));
   try {
     await page.goto(home + "/?layout=th19-2f03efe41b696c5f&lang=zh-CN");
-    await page.locator('html[data-native-build="190032019"]').waitFor();
+    await page.locator('html[data-native-build="190032022"]').waitFor();
     await page.locator("#view-subtitle").filter({hasText: "个物件"}).waitFor();
     await page.locator("#view-message").waitFor({state: "hidden"});
     if (await page.locator("#toggle-inference").getAttribute("aria-expanded") !== "true") {
       await page.locator("#toggle-inference").click();
     }
     await page.locator("#import-replay:enabled").waitFor({state: "attached"});
+    if (!mobile) {
+      const decoded = await page.evaluate(async () => {
+        const {groups} = await (await fetch("/api/army-catalogue")).json();
+        for (const {id, images} of groups.equipment) {
+          if (!images.icon) throw Error("Missing equipment image: " + id);
+          const image = new Image();
+          image.src = images.icon;
+          await image.decode();
+        }
+        return groups.equipment.length;
+      });
+      assert.ok(decoded > 0);
+      console.log(decoded, "equipment icons decoded in Chrome");
+    }
     await page.locator("#composition-file").setInputFiles({
       name: "hero-test.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(army)),
     });
@@ -91,13 +132,19 @@ async function check(browser, mobile) {
       await page.locator("#inference-mode-planned").click();
       await drop(king);
       const action = page.locator("#deployment-action");
-      for (const when of [1, 8, 17, 9]) {
+      await kingGear(3);
+      for (const [when, left] of [[1, 2], [8, 2], [17, 1], [9, 0]]) {
         await page.locator("#deployment-second").fill(String(when));
         await action.click();
         if (when === 8) assert.match(await page.locator("#deployment-hint").textContent(), /冷却/);
+        await kingGear(left);
       }
       assert.equal(await page.locator("#deployment-orders li").count(), 4);
       assert.ok(await action.isHidden());
+      await page.locator("#deployment-orders li button").last().click();
+      await kingGear(1);
+      await page.locator("#deployment-orders li button").first().click();
+      await kingGear(3);
       console.log("Plan accepts 1, 9 and 17s, blocks the early use at 8s");
     }
     await page.locator("#inference-mode-live").click();
@@ -107,16 +154,27 @@ async function check(browser, mobile) {
     await drop(king);
     await portrait(king, "ready").waitFor();
     assert.equal(hero(king).uses, 3);
+    await kingGear(3);
+    await checkGear(card(queen), {"Archer Puppet": 1, "Frozen Arrow": null});
     await shot("ready");
     await tap(card(king));
     await portrait(king, "alive").waitFor();
     assert.equal(hero(king).uses, 2);
+    await kingGear(2);
     assert.ok(await card(king).isDisabled());
     await shot("cooldown");
     if (mobile) {
       assert.ok(await card(king).locator(".unit-health").isVisible());
       await drop(queen);
+      await page.waitForFunction(() => {
+        const list = document.querySelector(".troop-bar #composition-units");
+        const queen = list.querySelector('[data-source="Archer Queen"]').getBoundingClientRect();
+        const box = list.getBoundingClientRect();
+        return queen.left >= box.left - 1 && queen.right <= box.right + 1;
+      });
+      await shot("queen");
       await portrait(queen, "dead").waitFor({timeout: 40000});
+      await checkGear(card(queen), {"Archer Puppet": 0, "Frozen Arrow": null});
       await tap(card(revive));
       await tap(card(queen).and(page.locator("[data-revive-target]")));
       await card(queen).and(page.locator("[data-reviving]:disabled")).waitFor({timeout: 2500});
@@ -136,6 +194,7 @@ async function check(browser, mobile) {
     const paused = state.tick;
     await page.waitForTimeout(1100);
     assert.equal(state.tick, paused);
+    await kingGear(2);
     await page.locator("#field-pause").click();
     await page.locator("#field-tools").click();
     await page.locator('#live-rate button[data-speed="4"]').click();
@@ -145,6 +204,8 @@ async function check(browser, mobile) {
       await tap(card(king));
       await wait(() => hero(king)?.uses === remaining, "storm not counted");
       await portrait(king, "alive").waitFor();
+      await kingGear(remaining);
+      if (remaining) await shot("last-charge");
     }
     assert.equal(storms.size, 3);
     const uses = state.events.filter(order => order.kind === "hero_ability");
@@ -155,6 +216,7 @@ async function check(browser, mobile) {
     console.log("Three native storms at ticks", uses.map(order => order.tick), "with paused and 4× clocks");
     await drop(queen);
     await portrait(queen, "dead").waitFor();
+    await checkGear(card(queen), {"Archer Puppet": 0, "Frozen Arrow": null});
     assert.ok(await card(queen).isDisabled());
     await shot("dead");
     await tap(card(revive));
@@ -168,6 +230,10 @@ async function check(browser, mobile) {
     await shot("revived");
     console.log("Double tap spent one spell, Queen returned with", hero(queen).hp, "HP");
     await page.locator("#field-finish").click();
+    if (process.env.HERO_SCREENSHOTS) {
+      const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#live-download").click()]);
+      await download.saveAs(path.join(process.env.HERO_SCREENSHOTS, "battle.recording.json"));
+    }
     const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/replay") && r.request().method() === "POST");
     if (hideLayers) {
       await page.locator("#live-replay:visible").waitFor();
@@ -192,6 +258,12 @@ async function check(browser, mobile) {
     }
     await seek.fill(String(afterFirst[0] * replay.tickMs));
     assert.equal(await reserve(king).locator(".unit-count").textContent(), "2");
+    await kingGear(2, reserve(king));
+    await seek.fill(String(fallen[0] * replay.tickMs));
+    await kingGear(0, reserve(king));
+    await checkGear(reserve(queen), {"Archer Puppet": 0, "Frozen Arrow": null});
+    await seek.fill(String(afterFirst[0] * replay.tickMs));
+    await kingGear(2, reserve(king));
     await shot("replay");
     console.log("Native replay reproduces final tick, destruction and stars");
   } catch (error) {
