@@ -1,4 +1,4 @@
-"""Import a trusted private 19.32.18 ZIP into a dedicated Docker volume."""
+"""Import a trusted private 19.32.21 ZIP into a dedicated Docker volume."""
 
 import argparse
 import hashlib
@@ -13,7 +13,7 @@ from zipfile import ZipFile
 import bundle
 from bundle import digest, require, verify_portable
 
-PUBLISHED_ARCHIVE = "40f9ae7c7bb4d096ac32e9d424cd0bf065f1f604a840bab922b27087cc9ad0fd"
+PUBLISHED_ARCHIVE = "4df7de78aa68c232d29a2ac425ad9a0edcfad27190970fb6a47910879ea36bec"
 
 
 def android_files(stage, *, install):
@@ -48,7 +48,7 @@ def android_files(stage, *, install):
 
 
 def install_runtime(source, volume, *, pinned=False):
-    release = volume / "190032019"
+    release = volume / "190032022"
     checksum = digest(bundle.regular(source))
     if pinned:
         require(checksum == PUBLISHED_ARCHIVE, "Wrong archive for the published runtime")
@@ -60,7 +60,7 @@ def install_runtime(source, volume, *, pinned=False):
         bundle.validate(release, print)
         verify_portable(release / bundle.PORTABLE)
         android_files(release, install=False)
-        print("Reusing verified 19.32.18 runtime")
+        print("Reusing verified 19.32.21 runtime")
         return
 
     # Publish the entire tree at once. A partial import must never become live.
@@ -74,14 +74,14 @@ def install_runtime(source, volume, *, pinned=False):
         (stage / marker).write_text(checksum)
         stage.chmod(0o755)
         stage.rename(release)
-    print("Installed private 19.32.18 runtime")
+    print("Installed private 19.32.21 runtime")
 
 
 def health():
     with urlopen("http://127.0.0.1:8795/health", timeout=10) as response:
         info = json.load(response)
     slots = info.get("liveSlots", 1)
-    require(info.get("build") == 190032019 and info.get("version") == "19.32.18"
+    require(info.get("build") == 190032022 and info.get("version") == "19.32.21"
             and info.get("engine") == "libg" and info.get("live") is True
             and type(slots) is int and 1 <= slots <= 8
             and info.get("workers") == slots + 1 and info.get("runtime") == "docker",

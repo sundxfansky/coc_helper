@@ -14,8 +14,12 @@ export function heroPower(equipment, catalogue) {
   return {uses, intervalMs};
 }
 
+export function plannedCasts(orders, source) {
+  return orders.filter(order => order.kind === "hero_ability" && order.source_id === source);
+}
+
 export function plannedPower(power, orders, source, second) {
-  const casts = orders.filter(order => order.kind === "hero_ability" && order.source_id === source);
+  const casts = plannedCasts(orders, source);
   const remaining = Math.max(0, power.uses - casts.length);
   // Orders can be entered out of chronological order.
   const cooling = casts.some(order => Math.abs(second - order.second) * 1000 < power.intervalMs);
@@ -44,10 +48,38 @@ export function heroBadge(hero, tick, tickMs, target, t) {
   return {badge: "", status: t("hero_alive")};
 }
 
-export function showHeroState(card, hero, tick, tickMs, target, t) {
+// One accepted activation fires every active item that still has a charge.
+// The native snapshot counts the longest-lived item. A passive has no counter.
+export function equipmentRemaining(uses, casts) {
+  return uses > 0 ? Math.max(0, uses - casts) : null;
+}
+
+export function showEquipment(card, casts, t) {
+  if (card.dataset.casts === String(casts)) return;
+  card.dataset.casts = casts;
+  const strip = card.querySelector(".unit-loadout");
+  if (!strip) return;
+  const descriptions = [];
+  for (const badge of strip.children) {
+    const {label, uses} = badge.dataset;
+    const left = equipmentRemaining(Number(uses), casts);
+    let status;
+    if (left !== null) {
+      badge.dataset.remaining = left;
+      status = left ? t("equipment_remaining", {count: left}) : t("equipment_spent");
+    } else if (uses === "0") status = t("local_passive");
+    badge.title = [label, status].filter(Boolean).join(" · ");
+    descriptions.push(badge.title);
+  }
+  card.setAttribute("aria-description", descriptions.join("\n"));
+  card.dataset.hint = [card.dataset.description, ...descriptions].join("\n");
+}
+
+export function showHeroState(card, hero, tick, tickMs, target, t, planned = 0) {
+  showEquipment(card, hero ? Math.max(0, hero.capacity - hero.uses) : planned, t);
   if (!hero && !card.hasAttribute("data-hero-state")) return;
   const count = card.querySelector(".unit-count");
-  const info = card.dataset.description;
+  const info = [card.dataset.description, card.getAttribute("aria-description")].filter(Boolean).join("\n");
   if (!hero) {
     delete card.dataset.heroState;
     card.removeAttribute("data-revive-target");
@@ -66,10 +98,10 @@ export function showHeroState(card, hero, tick, tickMs, target, t) {
   if (seconds) card.dataset.cooldown = seconds;
   else card.removeAttribute("data-cooldown");
   if (count.textContent !== badge) count.textContent = badge;
-  const hint = [info, status].join(" · ");
+  const hint = [info, status].join("\n");
   if (card.dataset.hint !== hint) {
     card.dataset.hint = hint;
-    card.setAttribute("aria-label", hint);
+    card.setAttribute("aria-label", [card.dataset.description, status].join(" · "));
   }
   const health = card.querySelector(".unit-health");
   if (!health) return;

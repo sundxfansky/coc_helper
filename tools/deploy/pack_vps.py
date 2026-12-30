@@ -16,9 +16,9 @@ ROOT = bundle.ROOT
 sys.path.insert(0, str(ROOT / "tools/village-viewer"))
 from app_version import source_version
 
-FOLDER = "COCHelper-VPS-19.32.18-amd64"
+FOLDER = "COCHelper-VPS-19.32.21-amd64"
 ARCHIVE = FOLDER + ".tar"
-IMAGES = ("cochelper-viewer:19.32.18", "cochelper-gateway:19.32.18")
+IMAGES = ("cochelper-viewer:19.32.21", "cochelper-gateway:19.32.21")
 
 
 def save_images(path):

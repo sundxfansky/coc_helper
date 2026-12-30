@@ -2,7 +2,13 @@
 
 [English](../README.md) · **简体中文** · [Français](README.fr.md)
 
-COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Linux VPS 上编辑阵型、验证战斗。当前重点是**国际服 19.32.18（构建 190032019）的家乡村庄**。上游 19.32.4 是另一个参考版本，两者的数据库、运行库和战果不能混用。
+COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Linux VPS 上编辑阵型、验证战斗。当前重点是**国际服 19.32.21（构建 190032022）的家乡村庄**。上游 19.32.4 是另一个参考版本，两者的数据库、运行库和战果不能混用。
+
+**升级到 19.32.21**　构建 `190032022` 的包内内容版本是 `19.32.20`。请成套使用本次导出的数据库、贴图、x86-64 库和适配层。保留 19.32.18 的独立目录和配兵备份。用仓库内的 `nathannt-apk-port` 解析时，新候选目录不会自动切换运行版本。详见[本机验证记录](../macos/国际服19.32.21验证.md)。
+
+原生战斗的部署栏会显示英雄佩戴的装备。暴风战斧从 3 次开始，成功触发后显示剩余次数，耗尽变灰。一次性主动装备与被动装备分别显示状态。
+
+**本地构建**　把私有的 `COCHelper-Runtime-19.32.21.zip` 放在仓库根目录。在 8795 空闲的机器上依次执行 `docker compose -p cochelper-193221 build` 和 `docker compose -p cochelper-193221 up -d --wait`。从 `master` 下载的配置对应已发布版本。下方 GHCR 部署步骤需等对应的两份镜像均已发布后再使用。
 
 ## 在 Linux VPS 上用一个 Compose 启动网站和自动更新
 
@@ -24,13 +30,13 @@ COCHelper 基于 NathanNT Clash Battle Engine，可在 Mac 本机或自己的 Li
 
 ## 用两个 Docker 镜像启动和开发
 
-在空目录下载 [compose.hub.yaml](../compose.hub.yaml)，或直接使用本分支根目录的文件。Docker Compose 会从 [GitHub 容器仓库（GHCR）](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) 匿名拉取程序和运行资源。需要支持 `linux/amd64` 的 Docker 环境，无需另备 APK 或 ZIP。
+两份镜像发布后，在空目录下载 [compose.hub.yaml](../compose.hub.yaml)，或直接使用本分支根目录的文件。Docker Compose 会从 [GitHub 容器仓库（GHCR）](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) 匿名拉取程序和运行资源。需要支持 `linux/amd64` 的 Docker 环境，无需另备 APK 或 ZIP。
 
 ```sh
 docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 ```
 
-已有原始 `COCHelper-Runtime-19.32.18.zip` 时，把它和 [compose.zip.yaml](../compose.zip.yaml) 放在配置文件旁，在 `up` 前加 `-f compose.zip.yaml` 就可复用。使用离线镜像、切换仓库和更新程序的步骤见[发布和升级指南](docker-hub.md)。
+已有原始 `COCHelper-Runtime-19.32.21.zip` 时，把它和 [compose.zip.yaml](../compose.zip.yaml) 放在配置文件旁，在 `up` 前加 `-f compose.zip.yaml` 就可复用。使用离线镜像、切换仓库和更新程序的步骤见[发布和升级指南](docker-hub.md)。
 
 打开[村庄](http://127.0.0.1:8795/?lang=zh-CN)。端口占用时可在启动前设置 `export COCHELPER_PORT=18795`，再访问对应端口。导入器校验资源卷后退出，程序只读挂载，配兵保存在独立卷。开发时在源码目录把 `-f compose.dev.yaml` 加在其他 Compose 文件后面，前端改完刷新，Python 改完重启 `viewer`。
 
@@ -48,23 +54,23 @@ docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 
 部署的是国际服 **8795 原生战斗版**，含村庄编辑器、配兵、计划进攻、实时下兵和回放。建议 Linux x86_64、2 核、至少 2 GiB 可用内存、4 GiB 空闲磁盘。VPS 需已安装支持 `docker compose up --wait` 的 Compose 插件，建议 Docker Engine 28 或更新版本。SSH 用户需能运行 Docker。请先确认服务器可信且 8795 空闲。
 
-1. 在 Mac 上将私有的 `COCHelper-VPS-19.32.18-amd64.tar` 放在 [部署到VPS.command](../部署到VPS.command) 旁边，保持原样。首次安装包约 861 MiB，含程序镜像和私有运行 ZIP。不要提交到 Git、公开分享或上传到镜像仓库。
+1. 在 Mac 上将私有的 `COCHelper-VPS-19.32.21-amd64.tar` 放在 [部署到VPS.command](../部署到VPS.command) 旁边，保持原样。安装包包含程序镜像和私有运行 ZIP。不要提交到 Git、公开分享或上传到镜像仓库。
 2. 双击启动器，输入 SSH 别名或 `用户名@主机`，端口可选。也可在仓库根目录运行 `./部署到VPS.command user@vps 22`。SSH 在终端完成认证。启动器会核对目标、传输文件、校验摘要并启动服务。相同安装包再次连接时跳过上传，遇到其他部署或不同的包会停止。已有隧道时用 `./部署到VPS.command --no-tunnel user@vps 22` 只部署并检查服务，避免重复占用本机端口。
 3. 保持终端打开，在本机访问 [简体中文界面](http://127.0.0.1:18795/?lang=zh-CN)。按 Ctrl+C 只断开隧道。VPS 上服务持续运行，后续可用 `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18795:127.0.0.1:8795 user@vps` 直接连接。非默认 SSH 端口可加 `-p 端口号`。
 
-**生成离线包或直接部署源码**。如果只有源码，先用下方 Mac 面板导出 `COCHelper-Runtime-19.32.18.zip` 并放到仓库根目录。构建机需有 Docker Compose 和可用的 linux/amd64 构建环境，首次构建会下载官方基础镜像和 Python 依赖。生成离线包时运行 `python3 -B tools/deploy/pack_vps.py`。如果源码和私有 ZIP 已经在 VPS 上，则直接运行 `docker compose build` 再运行 `docker compose up -d --wait`。已有离线包也可在 VPS 上解开外层 tar，进入生成的目录执行 `./start.sh`，无需在 VPS 上拉取镜像或安装 Python、NDK。
+**生成离线包或直接部署源码**。如果只有源码，先用下方 Mac 面板导出 `COCHelper-Runtime-19.32.21.zip` 并放到仓库根目录。构建机需有 Docker Compose 和可用的 linux/amd64 构建环境，首次构建会下载官方基础镜像和 Python 依赖。生成离线包时运行 `python3 -B tools/deploy/pack_vps.py`。如果源码和私有 ZIP 已经在 VPS 上，则直接运行 `docker compose build` 再运行 `docker compose up -d --wait`。已有离线包也可在 VPS 上解开外层 tar，进入生成的目录执行 `./start.sh`，无需在 VPS 上拉取镜像或安装 Python、NDK。
 
-**管理与数据**。在 VPS 的 `~/COCHelper-VPS-19.32.18-amd64` 下用 `docker compose ps -a` 看状态，`docker compose logs --tail 50` 排查，`docker compose stop` 停服。导入容器 `prepare` 成功后退出，`viewer` 和 `gateway` 应为 healthy。运行资源只读，配兵保存在 `cochelper_armies` 卷，保留数据时不要用 `down -v`。村庄、链接缓存和最近回放跟随游客、浏览器及站点地址，需长期保留的回放请下载。原 Mac 数据不会自动迁移。
+**管理与数据**。在 VPS 的 `~/COCHelper-VPS-19.32.21-amd64` 下用 `docker compose ps -a` 看状态，`docker compose logs --tail 50` 排查，`docker compose stop` 停服。导入容器 `prepare` 成功后退出，`viewer` 和 `gateway` 应为 healthy。运行资源只读，配兵保存在 `cochelper_armies` 卷，保留数据时不要用 `down -v`。村庄、链接缓存和最近回放跟随游客、浏览器及站点地址，需长期保留的回放请下载。原 Mac 数据不会自动迁移。
 
 此入口供个人通过 [SSH 隧道](https://man.openbsd.org/ssh.1#L) 使用。VPS 的 Nginx 只[发布到回环地址](https://docs.docker.com/engine/network/port-publishing/)，原生查看器使用独立内部网络，容器不挂载 Docker 套接字。服务没有用户登录，不要把 8795 映射到公网。
 
 ## Apple Silicon Mac 一键部署
 
-1. **旧 Mac**：在已配置的 19.32.18 项目中双击 `一键部署.command`，选「导出换机包 → 导出 ZIP」。根目录生成私有的 `COCHelper-Runtime-19.32.18.zip`，同名文件不会被覆盖。仅供自己的设备和 VPS 私下使用。阵型、配兵和回放需要另存。
+1. **旧 Mac**：在已配置的 19.32.21 项目中双击 `一键部署.command`，选「导出换机包 → 导出 ZIP」。根目录生成私有的 `COCHelper-Runtime-19.32.21.zip`，同名文件不会被覆盖。仅供自己的设备和 VPS 私下使用。阵型、配兵和回放需要另存。
 2. **新 Mac**：准备同版本源码和 Homebrew。打开面板需要 Python 3.9+（可用 Apple Command Line Tools 的 Python）。将可信的 ZIP 原样放在 `一键部署.command` 旁，**不要解压**。双击启动器，选择「本机部署 → 一键部署」。首次联网按需通过 Homebrew 安装 Python 3.12、Docker CLI、Colima、Lima，通过 pip 安装 jsonschema，并初始化专用虚拟机。
 3. **部署完成**：点击「打开战斗界面」。运行中保留终端；Ctrl+C 关闭面板及它启动的查看器，不会关闭原已运行的服务。再次双击会复用面板。部署日志可从面板复制、下载，历史文件在 `.tools/deploy/logs/`。资源仅补缺失目录，不覆盖已有数据；如果本地资源残缺，请在新的源码目录导入，不要删除正在使用的目录。
 
-换机包只含 19.32.18 的运行数据、美术、API 34 归档和已固定摘要的 x86-64 适配层。导入后没有 NDK 也能启动 8795；自编译和 `检查国际服Docker.command` 完整验证仍需 NDK 28.2.13676358。
+换机包只含 19.32.21 的运行数据、美术、API 34 归档和已固定摘要的 x86-64 适配层。导入后没有 NDK 也能启动 8795；自编译和 `检查国际服Docker.command` 完整验证仍需 NDK 28.2.13676358。
 
 ## 第一次打开
 
@@ -90,9 +96,9 @@ python3 tools/village-viewer/preview.py
 
 双击启动器后，等待 Docker 和参考战斗自检完成。浏览器存储按端口隔离；从旧目录的 8794 或其他端口迁移阵型、回放时，请先导出 JSON，再到新页面导入。
 
-在 8795 完成原生战斗后，打开**回放工作室**，可以拖动时间轴、并排对比两次进攻，或在副本中调整指令。旧版私有迁移包仍可使用原有桥接库。要启用 19 本驻军修复，请使用 NDK 28.2.13676358 重新编译桥接库。
+在 8795 完成原生战斗后，打开**回放工作室**，可以拖动时间轴、并排对比两次进攻，或在副本中调整指令。请用 19.32.21 换机包中的桥接库，或使用 NDK 28.2.13676358 重新编译。
 
-原生版和数据版的**设置**底部会显示两个版本。**程序版本**从 `1.0.0` 开始，`master` 主线每新增一次提交，末位加一。**资源版本**跟随官方 APK，当前为 `19.32.18`。访问 `/health` 可查看 `appVersion`、`resourceVersion` 和完整提交号 `revision`。
+原生版和数据版的**设置**底部会显示两个版本。**程序版本**从 `1.0.0` 开始，`master` 主线每新增一次提交，末位加一。**资源版本**跟随官方 APK，当前为 `19.32.21`。访问 `/health` 可查看 `appVersion`、`resourceVersion` 和完整提交号 `revision`。
 
 启动器复用服务前，会检查程序版本、提交号、资源版本、简体中文、阵型链接和新版界面。原生版还会检查回放工作室的播放页面和英雄头像操作。如果提示端口已占用，先确认服务是否还在启动。若是旧版 COCHelper，请保存进度，在原终端按 **Ctrl+C** 停止服务，再双击启动器。仅刷新浏览器不会更新后端代码。
 
@@ -132,7 +138,7 @@ python3 tools/village-viewer/preview.py
 
 ## 上游参考版本 · 19.32.4
 
-以下为上游项目的独立说明。使用本项目的国际服 19.32.18 时，请按上面的 Mac 或 Docker 入口操作。
+以下为上游项目的独立说明。使用本项目的国际服 19.32.21 时，请按上面的 Mac 或 Docker 入口操作。
 
 <h1 align="center">
   <img src="../tools/village-viewer/web/playground-logo.svg" width="56" height="56" align="absmiddle" alt="">

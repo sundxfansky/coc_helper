@@ -2,7 +2,13 @@
 
 **English** · [简体中文](docs/README.zh-CN.md) · [Français](docs/README.fr.md)
 
-COCHelper lets you edit village layouts and test attacks offline on a Mac or your own Linux VPS. This branch targets the **international 19.32.18 Home Village**. The upstream documentation below describes a separate 19.32.4 reference build.
+COCHelper lets you edit village layouts and test attacks offline on a Mac or your own Linux VPS. This branch targets the **international 19.32.21 Home Village**. The upstream documentation below describes a separate 19.32.4 reference build.
+
+**Upgrading to 19.32.21**. Build `190032022` reports content version `19.32.20`. Use its database, sprites, x86-64 libraries and matching bridge together. Keep the 19.32.18 directories and back up your armies. The bundled `nathannt-apk-port` skill imports candidates without switching the running version. See the [local verification notes](macos/国际服19.32.21验证.md).
+
+The native deployment bar shows the equipment worn by each hero. The Blizzard Axe starts with three charges. A confirmed activation reduces the counter. Spent items turn grey while passive items stay visible.
+
+**Private build.** For this branch, place `COCHelper-Runtime-19.32.21.zip` in the repository root and run `docker compose -p cochelper-193221 build` followed by `docker compose -p cochelper-193221 up -d --wait` on a host where port 8795 is free. Commands that download from `master` install the published release. The GHCR instructions below require both matching images to be published first.
 
 | Mode | Start from the repository root | What you need |
 | --- | --- | --- |
@@ -12,13 +18,13 @@ COCHelper lets you edit village layouts and test attacks offline on a Mac or you
 
 Choose **Settings → Language → 简体中文 → Apply** to switch the viewer and both editors to Simplified Chinese. The browser remembers the selection. A `?lang=en`, `?lang=fr` or `?lang=zh-CN` URL overrides it for that page. Changing the language reloads the page; finish an active battle first.
 
-After a native battle on 8795, open **Replay Studio** to scrub the timeline, compare two attacks or edit a copy of the orders. The TH19 defensive troop fix requires the updated bridge. Older verified private bundles still run with their original bridge. Rebuild with NDK 28.2.13676358 to use the fix.
+After a native battle on 8795, open **Replay Studio** to scrub the timeline, compare two attacks or edit a copy of the orders. Use the 19.32.21 bridge from the verified package or rebuild it with NDK 28.2.13676358.
 
-Open **Settings** in native or data mode to see the app and resource versions. COCHelper starts at `1.0.0` and increments the patch number for each new commit on the first-parent history of `master`. The resource version follows the official APK, currently `19.32.18`. The `/health` endpoint reports `appVersion`, `resourceVersion` and the Git `revision`.
+Open **Settings** in native or data mode to see the app and resource versions. COCHelper starts at `1.0.0` and increments the patch number for each new commit on the first-parent history of `master`. The resource version follows the official APK, currently `19.32.21`. The `/health` endpoint reports `appVersion`, `resourceVersion` and the Git `revision`.
 
 The launchers check the app version, commit, resource build, Simplified Chinese, layout links and updated controls before reusing a server. The native launcher also checks the Replay Studio route and hero controls. If the port is in use, wait for startup to finish. For an outdated COCHelper server, save your work, press **Ctrl+C** in its original terminal and launch again. Refreshing a tab does not update the server.
 
-**Live heroes on 8795.** Tap a portrait with a lightning bolt to use its ability. A living hero keeps a health bar after using the ability. For a greyed-out fallen hero, select [Revive](https://supercell.com/en/games/clashofclans/blog/release-notes/august-update-3/) and tap the pulsing portrait. The [Blizzard Axe](https://supercell.com/en/games/clashofclans/blog/news/fire-up-the-forge-its-time-for-the-craft-event/) has up to three uses. Its countdown includes the blizzard and the two seconds that follow. Older offline packages use the last observed position if the exact fall location is unavailable.
+**Live heroes on 8795.** Tap a portrait with a lightning bolt to use its ability. A living hero keeps a health bar after using the ability. For a greyed-out fallen hero, select [Revive](https://supercell.com/en/games/clashofclans/blog/release-notes/august-update-3/) and tap the pulsing portrait. The [Blizzard Axe](https://supercell.com/en/games/clashofclans/blog/news/fire-up-the-forge-its-time-for-the-craft-event/) has up to three uses. Its countdown includes the blizzard and the two seconds that follow.
 
 ## Start the viewer and automatic updates with one Compose file
 
@@ -40,13 +46,13 @@ Expect `prepare` to exit with code 0. The updater starts when `viewer` is health
 
 ## Use the two Docker images locally
 
-Download [compose.hub.yaml](compose.hub.yaml) to an empty directory or use it from this branch. Docker Compose pulls the [public app and runtime images on GHCR](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) for `linux/amd64`. You can start without an account, a local APK or a ZIP.
+After publication, download [compose.hub.yaml](compose.hub.yaml) to an empty directory or use it from this branch. Docker Compose pulls the [public app and runtime images on GHCR](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) for `linux/amd64`. You can start without an account, a local APK or a ZIP.
 
 ```sh
 docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 ```
 
-To reuse a verified `COCHelper-Runtime-19.32.18.zip`, place it next to the configuration and add `-f compose.zip.yaml` before `up` using the [ZIP overlay](compose.zip.yaml). The [publishing guide](docs/docker-hub.md) also covers locally loaded runtime images, mirrors and updates.
+To reuse a verified `COCHelper-Runtime-19.32.21.zip`, place it next to the configuration and add `-f compose.zip.yaml` before `up` using the [ZIP overlay](compose.zip.yaml). The [publishing guide](docs/docker-hub.md) also covers locally loaded runtime images, mirrors and updates.
 
 Open [the viewer](http://127.0.0.1:8795/?lang=en). If needed, set `export COCHELPER_PORT=18795` before starting. The importer exits after verifying the volume. The application mounts it read-only. Armies have a separate volume. Add `-f compose.dev.yaml` after the other Compose files in a source checkout to mount your local code. Refresh for web changes and restart the viewer for Python changes.
 
@@ -64,9 +70,9 @@ Two guests can fight live by default. Each guest can hold one place, either in b
 
 The VPS runs the native 8795 viewer with both editors, planned and live attacks and replays. Use a trusted Linux x86-64 VPS with Docker Engine (28+ recommended), Compose with `up --wait`, an SSH account with Docker access and port 8795 free. Allow roughly 2 CPUs, 2 GiB of available memory and 4 GiB of free disk space.
 
-1. Keep the private `COCHelper-VPS-19.32.18-amd64.tar` next to [部署到VPS.command](部署到VPS.command) on the Mac. Run `./部署到VPS.command user@vps 22` or double-click it. An SSH alias also works. The port is optional. The first upload is about 861 MiB. Reconnecting with the same package skips the transfer. If you already have a tunnel, use `./部署到VPS.command --no-tunnel user@vps 22` to deploy and check the service without opening a second one.
+1. Keep the private `COCHelper-VPS-19.32.21-amd64.tar` next to [部署到VPS.command](部署到VPS.command) on the Mac. Run `./部署到VPS.command user@vps 22` or double-click it. An SSH alias also works. The port is optional. Reconnecting with the same package skips the transfer. If you already have a tunnel, use `./部署到VPS.command --no-tunnel user@vps 22` to deploy and check the service without opening a second one.
 2. Keep the terminal open and visit [the viewer](http://127.0.0.1:18795/?lang=en). Ctrl+C closes the tunnel and leaves the VPS running. Reconnect directly with `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18795:127.0.0.1:8795 user@vps`. The viewer has no login. Keep [port publishing](https://docs.docker.com/engine/network/port-publishing/) on loopback and use [SSH forwarding](https://man.openbsd.org/ssh.1#L).
-3. On the VPS, run `docker compose ps -a`, `docker compose logs --tail 50` or `docker compose stop` in `~/COCHelper-VPS-19.32.18-amd64`. Expect `prepare` to exit successfully and `viewer` and `gateway` to stay healthy. Armies persist in `cochelper_armies`. Avoid `down -v` to keep the volumes. Layouts and caches are browser- and port-specific. Export your own layouts and replays separately.
+3. On the VPS, run `docker compose ps -a`, `docker compose logs --tail 50` or `docker compose stop` in `~/COCHelper-VPS-19.32.21-amd64`. Expect `prepare` to exit successfully and `viewer` and `gateway` to stay healthy. Armies persist in `cochelper_armies`. Avoid `down -v` to keep the volumes. Layouts and caches are browser- and port-specific. Export your own layouts and replays separately.
 
 To build the package, export the private runtime ZIP from the Mac panel below and leave it in the repository root. Run `python3 -B tools/deploy/pack_vps.py` on a Docker Compose machine capable of building linux/amd64 images. The first build downloads the base images and Python dependencies. Alternatively, with the source and ZIP on the VPS, run `docker compose build` followed by `docker compose up -d --wait`. For manual offline installation, unpack just the outer tar on the VPS and run `./start.sh` inside its folder. Keep the archive private and out of Git and registries.
 
@@ -86,7 +92,7 @@ Matching uses local APK artwork. The screenshot stays in the browser and no game
 
 ## Deploy on Apple Silicon
 
-* On the configured Mac, open `一键部署.command` and choose **Transfer to another Mac → Export ZIP**. Keep `COCHelper-Runtime-19.32.18.zip` private. It excludes saved layouts, armies and replays. Export these separately.
+* On the configured Mac, open `一键部署.command` and choose **Transfer to another Mac → Export ZIP**. Keep `COCHelper-Runtime-19.32.21.zip` private. It excludes saved layouts, armies and replays. Export these separately.
 * On the new Mac, get the matching checkout, Homebrew and Python 3.9+ (Apple Command Line Tools Python works). Put your trusted ZIP **unopened** next to `一键部署.command`, open the launcher and choose **Deploy on this Mac → Deploy now**. First setup may use the network to install Python 3.12, Docker CLI, Colima and Lima via Homebrew, install jsonschema via pip and initialize the VM. Existing runtime directories are never overwritten; use a fresh checkout if incomplete.
 * Select **Open viewer** and keep Terminal open. Ctrl+C stops the panel and only the viewer it started. Logs are downloadable and saved under `.tools/deploy/logs/`. The ZIP carries a hash-pinned x86-64 bridge for 8795 without an NDK. Rebuilding and full Docker verification still require NDK 28.2.13676358.
 

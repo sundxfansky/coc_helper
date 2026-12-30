@@ -97,7 +97,7 @@ esac
             patch("builtins.print"),
         ):
             vps_runtime.install_runtime(self.source, self.volume)
-            release = self.volume / "190032019"
+            release = self.volume / "190032022"
             self.assertEqual((release / link.name).resolve(), release / library.name)
             vps_runtime.install_runtime(self.source, self.volume)
             (release / library.name).write_text("changed")
@@ -117,7 +117,7 @@ esac
         opened.assert_not_called()
 
     def test_health_requires_the_docker_viewer(self):
-        info = dict(build=190032019, version="19.32.18", engine="libg", live=True, workers=2)
+        info = dict(build=190032022, version="19.32.21", engine="libg", live=True, workers=2)
         for changes, success in [({}, False), ({"runtime": "docker", "live": False}, False),
                                  ({"runtime": "docker"}, True),
                                  ({"runtime": "docker", "liveSlots": 2, "workers": 3}, True),

@@ -1,4 +1,4 @@
-"""Local Docker runner for the pinned international 19.32.18 Android release."""
+"""Local Docker runner for the pinned international 19.32.21 Android release."""
 
 import json
 import platform
@@ -12,11 +12,11 @@ from linux_runtime import DEFAULT_LINKER, docker_amd64_image, docker_amd64_optio
 SOURCE = Path(__file__).resolve().parent
 ROOT = SOURCE.parents[1]
 WORK = ROOT / ".tools/docker-probe"
-INPUT = ROOT / ".tools/intl-inputs/190032019"
+INPUT = ROOT / ".tools/intl-inputs/190032022"
 BRIDGE = ROOT / "macos/builds/nathannt"
-BUILD = 190032019
+BUILD = 190032022
 # The container build removes the host-specific compiler comment with NDK r28c.
-CONTAINER_BRIDGE_SHA256 = "4ced4bfc50abf4343cd4d1dce56a071ebc88606e2ad70d0d79c51e5ae6989676"
+CONTAINER_BRIDGE_SHA256 = "72d133fd05f9d1a88985e819c5682c52aa657b4a5a2b5ffcd2d91d2cdea652cc"
 NATIVE = BRIDGE / str(BUILD)
 NDK = Path.home() / "Library/Android/sdk/ndk/28.2.13676358"
 
@@ -25,7 +25,7 @@ def verify_inputs():
     manifest = INPUT / "inputs.json"
     if (
         digest(manifest)
-        != "8b7245e18d807dc52be2a7c36a0c72a26a816c063988a89ae67b4c08ffc4a703"
+        != "47bbb6f9e800e512e5bd7f8e132399b2e845ab7db2af5b19006e66a2c25ac8d2"
     ):
         raise ValueError("Unexpected local release manifest")
     info = json.loads(manifest.read_bytes())

@@ -29,7 +29,7 @@ class DeploymentTests(unittest.TestCase):
             self.assertTrue(bundle.allowed(name))
         for name in [Path('.env'), Path('.tools/docker-local/config/config.json'),
                      bundle.DATA / 'lib/arm64-v8a/libg.so', bundle.ART / '.DS_Store',
-                     bundle.ART.parent / 'compositions-190032019/user.json', bundle.PORTABLE / 'other']:
+                     bundle.ART.parent / 'compositions-190032022/user.json', bundle.PORTABLE / 'other']:
             self.assertFalse(bundle.allowed(name))
 
     def test_reject_unexpected_archive_entries(self):
@@ -113,41 +113,25 @@ class DeploymentTests(unittest.TestCase):
         hashes = dict(bundle.BINARIES)
         with patch.object(portable_runtime, 'digest', side_effect=lambda path: hashes[path.name]):
             bundle.verify_portable(folder)
-            for filename in ('libclash_sim.so', 'replay-worker'):
-                hashes[filename] = portable_runtime.LEGACY_BINARIES[filename]
-                with self.assertRaises(ValueError):
+            for filename in bundle.BINARIES:
+                hashes[filename] = '0' * 64
+                with self.assertRaisesRegex(ValueError, filename):
                     bundle.verify_portable(folder)
                 hashes.update(bundle.BINARIES)
-            hashes.update(portable_runtime.LEGACY_BINARIES)
-            bundle.verify_portable(folder)
-
-    def test_verified_bridges_only(self):
-        folder = self.root / bundle.PORTABLE
-        folder.mkdir(parents=True)
-        for name in bundle.BINARIES:
-            (folder / name).write_bytes(b'test')
-        expected = dict(bundle.BINARIES)
-        with patch.object(portable_runtime, 'digest', side_effect=lambda path: expected[path.name]):
-            bundle.verify_portable(folder)
-            expected.update(portable_runtime.LEGACY_BINARIES)
-            expected['libclash_sim.so'] = portable_runtime.LEGACY_BRIDGE
-            bundle.verify_portable(folder)
-            expected['replay-worker'] = portable_runtime.LEGACY_BRIDGE
-            with self.assertRaisesRegex(ValueError, 'replay-worker'):
-                bundle.verify_portable(folder)
-            expected.update(bundle.BINARIES)
-            expected['libclash_sim.so'] = '0' * 64
+            # The prior release's worker is identical, but its adapter reads a different score layout.
+            hashes['libclash_sim.so'] = 'e3c3b45077069b2607d41caa8877762900ab7c7dc34d6d34507efbef1b880035'
             with self.assertRaisesRegex(ValueError, 'libclash_sim.so'):
                 bundle.verify_portable(folder)
 
     def test_native_viewer_requires_links_replay_stage_and_hero_controls(self):
-        health = b'{"build":190032019,"engine":"libg","live":true}'
-        home = b'<html data-native-build="190032019" data-layout-links lang="zh-CN">'
+        health = b'{"build":190032022,"engine":"libg","live":true}'
+        home = b'<html data-native-build="190032022" data-layout-links lang="zh-CN">'
         stage = b'<html data-replay-stage lang="zh-CN">'
-        controls = b'export function portraitAction('
+        old_controls = b'export function portraitAction('
+        controls = old_controls + b'\nexport function showEquipment('
         for page, replay, module, valid in ((home, stage, controls, True), (home, home, controls, False),
                                             (home.replace(b'data-layout-links ', b''), stage, controls, False),
-                                            (home, stage, b'', False)):
+                                            (home, stage, old_controls, False), (home, stage, b'', False)):
             with self.subTest(page=page, replay=replay), \
                     patch.object(panel.subprocess, 'check_output', side_effect=['123', 'n' + str(panel.ROOT)]), \
                     patch.object(panel, 'fetch', side_effect=[health, page, replay, module]):

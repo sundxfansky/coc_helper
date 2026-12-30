@@ -56,11 +56,13 @@ def viewer_ready():
     cwd = subprocess.check_output(['/usr/sbin/lsof', '-a', '-p', pid, '-d', 'cwd', '-Fn'], text=True, timeout=5)
     require('n' + str(ROOT) in cwd.splitlines(), '8795: different checkout')
     info = json.loads(fetch('/health'))
-    require(info.get('build') == 190032019 and info.get('engine') == 'libg' and info.get('live') is True,
+    require(info.get('build') == 190032022 and info.get('engine') == 'libg' and info.get('live') is True,
             '8795: incompatible native server')
-    require(b'<html data-native-build="190032019" data-layout-links lang="zh-CN"' in fetch('/?lang=zh-CN')
-            and b'<html data-replay-stage lang="zh-CN"' in fetch('/replay-stage?lang=zh-CN')
-            and b'export function portraitAction(' in fetch('/hero-cards.js'), 'Outdated viewer')
+    require(b'<html data-native-build="190032022" data-layout-links lang="zh-CN"' in fetch('/?lang=zh-CN')
+            and b'<html data-replay-stage lang="zh-CN"' in fetch('/replay-stage?lang=zh-CN'), 'Outdated viewer')
+    controls = fetch('/hero-cards.js')
+    require(b'export function portraitAction(' in controls
+            and b'export function showEquipment(' in controls, 'Outdated viewer')
     return info
 
 

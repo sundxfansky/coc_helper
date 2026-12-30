@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from battle_catalogue import DECODED, build_battle_catalogue, shot_sources
+from battle_catalogue import DECODED, build_battle_catalogue, shot_sources, table_path
 from battle_signals import BattleSignals, replay_signals, signal_catalogue
 
 
@@ -103,13 +103,13 @@ class CatalogueTests(unittest.TestCase):
         self.assertTrue(data["actors"][4_000_169]["guardian"])
 
 
-@unittest.skipUnless((DECODED / "logic/characters.csv.decoded").is_file(), "Local extract unavailable")
+@unittest.skipUnless(table_path(DECODED, "logic", "characters").is_file(), "Local extract unavailable")
 class LocalReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.catalogue = build_battle_catalogue()
 
-    def test_build_19_32_4(self):
+    def test_build_19_32(self):
         actors, spells, shots = (self.catalogue[key] for key in ("actors", "spells", "projectiles"))
         self.assertEqual(actors[4_000_026]["visualLevels"][0], 5)
         self.assertFalse(actors[28_000_002]["flying"])
@@ -140,7 +140,7 @@ class LocalReplayTests(unittest.TestCase):
 
 
 class LocalSignalTests(unittest.TestCase):
-    @unittest.skipUnless((DECODED / "logic/special_abilities.csv.decoded").is_file(), "local game tables")
+    @unittest.skipUnless(table_path(DECODED, "logic", "special_abilities").is_file(), "local game tables")
     def test_native_gear_and_eagle_weights(self):
         heroes, costs, levels, manual = signal_catalogue()
         self.assertEqual(costs[heroes["Grand Warden"]], 2500)

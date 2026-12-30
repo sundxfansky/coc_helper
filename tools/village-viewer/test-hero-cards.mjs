@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {heroBadge, heroPower, plannedPower, portraitAction, REVIVE_SPELL} from "./web/hero-cards.js";
+import {equipmentRemaining, heroBadge, heroPower, plannedCasts, plannedPower, portraitAction, REVIVE_SPELL} from "./web/hero-cards.js";
 
 const king = "Barbarian King";
 const equipment = new Map([
@@ -8,6 +8,19 @@ const equipment = new Map([
   ["Boots", {power: {uses: 1}}],
   ["Passive", {power: {uses: 0}}],
 ]);
+
+test("each equipment slot consumes its own charges and passives never run out", () => {
+  const sequence = uses => [0, 1, 2, 3, 4].map(casts => equipmentRemaining(uses, casts));
+  assert.deepEqual(sequence(3), [3, 2, 1, 0, 0]);
+  assert.deepEqual(sequence(1), [1, 0, 0, 0, 0]);
+  assert.deepEqual(sequence(0), [null, null, null, null, null]);
+  assert.equal(equipmentRemaining(undefined, 3), null);
+  const orders = [{kind: "hero", source_id: king}, {kind: "hero_ability", source_id: "Archer Queen"},
+    {kind: "hero_ability", source_id: king}];
+  assert.equal(plannedCasts(orders, king).length, 1);
+  orders.pop();
+  assert.equal(plannedCasts(orders, king).length, 0);
+});
 
 test("a single button triggers a pair of active items, then only the axe", () => {
   const power = heroPower([{id: "Boots", level: 1}, {id: "Axe", level: 33}], equipment);

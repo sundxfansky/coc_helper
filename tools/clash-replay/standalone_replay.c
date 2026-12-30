@@ -249,6 +249,10 @@ static int matches_engine(void) {
         && memcmp(engine + OFFSET_SEED_CHECK, "\x48\x8b\x05\x42\xca\x82\x00\x48\x85\xc0\x75\x0e\x31\xff\xe8\xee\x4d\x69\x00"
                                               "\x48\x89\x05\x2f\xca\x82\x00\x48\x2b\x05\x20\xca\x82\x00\x48\x83\xf8\x10"
                                               "\x83\xdb\xff", 40) == 0;
+#elif COC_CLIENT_BUILD == 190032022
+        && memcmp(engine + OFFSET_SEED_CHECK, "\x48\x8b\x05\x82\xc6\x82\x00\x48\x85\xc0\x75\x0e\x31\xff\xe8\x2e\x47\x69\x00"
+                                              "\x48\x89\x05\x6f\xc6\x82\x00\x48\x2b\x05\x60\xc6\x82\x00\x48\x83\xf8\x10"
+                                              "\x83\xdb\xff", 40) == 0;
 #else
         && memcmp(engine + OFFSET_SEED_CHECK, "\x48\x8b\x05\xb2\xb7\x82\x00\x48\x85\xc0\x75\x0e\x31\xff\xe8\xee\x3b\x69\x00"
                                       "\x48\x89\x05\x9f\xb7\x82\x00\x48\x2b\x05\x90\xb7\x82\x00\x48\x83\xf8\x10"
@@ -756,7 +760,7 @@ static int32_t avatar_item(ClashSession *session, size_t offset, const void *def
     return missing;
 }
 
-#if COC_CLIENT_BUILD == 190032019
+#if COC_CLIENT_BUILD == 190032019 || COC_CLIENT_BUILD == 190032022
 int32_t clash_fallen_heroes(ClashSession *session, ClashFallenHero *heroes, int32_t capacity) {
     if (!session || session != active_session || !session->context.world || !heroes) return 0;
     void *home = active_objects(session->context.world);

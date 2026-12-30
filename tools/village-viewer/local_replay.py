@@ -18,7 +18,7 @@ DERIVED = ROOT / "extracts/derived"
 BUILD = PROVENANCE["apk_version"]
 MAX_AUTOMATIC_UNITS = 60
 LOCAL_TEMPLATE = DERIVED / f"offline-replay-{BUILD}/th19-yeti9-local.json"
-# 19.32.18 uses the repository's 19.32.4 calendar/globals as a scenario seed.
+# 19.32.21 uses the repository's 19.32.4 calendar/globals as a scenario seed.
 TEMPLATE = LOCAL_TEMPLATE if LOCAL_TEMPLATE.is_file() else ROOT / "examples/reference-19.32.4/attack.json"
 
 

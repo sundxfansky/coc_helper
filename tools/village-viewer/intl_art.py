@@ -20,11 +20,12 @@ from PIL import Image
 from sc_studio.document import Document
 
 from crafted_defenses import season_archetypes
-from game_version import ACTIVE_SEASONAL_DEFENSE, INTL_190032019
+from game_version import ACTIVE_SEASONAL_DEFENSE
+from intl_equipment import export_equipment
 
 ROOT = Path(__file__).resolve().parents[2]
-INPUT = ROOT / ".tools/intl-inputs/190032019"
-ART = ROOT / "extracts/derived/village-viewer/apk-190032019"
+INPUT = ROOT / ".tools/intl-inputs/190032022"
+ART = ROOT / "extracts/derived/village-viewer/apk-190032022"
 WHITE = (255, 255, 255, 255, 0, 0, 0)
 
 
@@ -289,10 +290,10 @@ def composite(*frames):
 
 
 class Importer:
-    def __init__(self, package, out):
+    def __init__(self, package, out, *, clips="battle-clips"):
         self.package = package
         self.out = out
-        self.clips = out / "battle-clips"
+        self.clips = out / clips
         self.clips.mkdir(parents=True, exist_ok=True)
         self.index = {
             "version": 1,
@@ -343,7 +344,7 @@ class Importer:
         self.static[rel] = offset
         return offset
 
-    def timeline(self, source, key, *, rubble=False, poses=None, idle=None):
+    def timeline(self, source, key, *, rubble=False, poses=None, idle=None, max_edge=112):
         if (source, key) in self.keys:
             return self.keys[source, key]
         movie = self.package.sheet(source)
@@ -385,7 +386,7 @@ class Importer:
         bottom = max(pos[1] + im.height for im, pos in images)
         scale = min(
             1,
-            (240 if rubble else 160 if tracks is not None else 112)
+            (240 if rubble else 160 if tracks is not None else max_edge)
             / max(right - x, bottom - y),
         )
         w, h = math.ceil((right - x) * scale), math.ceil((bottom - y) * scale)
@@ -568,7 +569,7 @@ class Importer:
             flush=True,
         )
 
-    def scenery(self):
+    def scenery(self, version):
         self.layered_structures()
         # Keep this optional pack independent of the troop and combat sheets.
         # Only advance a root timeline if it is a known ambient sequence.
@@ -603,9 +604,12 @@ class Importer:
             if sheet:
                 self.index["buildings"][label] = sheet
 
-        # Future seasons can already be bundled. Match the viewer's active season.
-        season = season_archetypes(list(rows("seasonal_defense")),
-                                   ACTIVE_SEASONAL_DEFENSE.get(INTL_190032019["apk_version"]))
+        # A new build can bundle several seasons. Without a registered season
+        # inventory explicit exports without declaring any season live.
+        active = ACTIVE_SEASONAL_DEFENSE.get(version)
+        seasons = list(rows("seasonal_defense"))
+        season = (season_archetypes(seasons, active) if active else
+                  {r["Archetypes"] for r in seasons if r["Archetypes"]})
         choices = {
             r["SpecialAbility"]: r["Name"]
             for r in rows("seasonal_defense_archetypes")
@@ -619,6 +623,9 @@ class Importer:
                 continue
             stage += 1
             source, key = Path(row["OverrideSWF"]).stem, row["OverrideExportName"]
+            if not active and (not source or not key):
+                # Some historical records only have a legacy export name.
+                continue
             if not self.still(source, key):
                 raise ValueError(
                     f"Missing crafted defense: {defense}/{stage}: {source}/{key}"
@@ -823,13 +830,14 @@ class Importer:
                         "actionFrame": int(anim["ActionFrame"])
                     }
 
-    def finish(self, *, build=190032019, apk_sha256=None):
+    def finish(self, *, build=190032022, apk_sha256=None):
         save_json(self.clips / "index.json", self.index)
         save_json(
             self.out / "report.json",
             {
                 "errors": self.errors,
                 "static": list(self.static),
+                "equipment": (self.out / "equipment/index.json").is_file(),
                 "build": build,
                 "apk_sha256": apk_sha256,
             },
@@ -848,6 +856,13 @@ class Importer:
             "errors",
             len(self.errors),
         )
+
+
+def equipment(package, out, inputs, apk_sha256):
+    # Keep UI animations out of the combat sheet inventory and its frame counts.
+    table = inputs / "assets/logic/character_items.csv"
+    if table.is_file():
+        return export_equipment(Importer(package, out, clips="equipment"), table, apk_sha256)
 
 
 def main():
@@ -873,7 +888,7 @@ def main():
         INPUT = args.inputs
     source = json.loads((INPUT / "inputs.json").read_bytes())["source"]
     build = int(source["apk_version_code"])
-    if not args.inputs and build != 190032019:
+    if not args.inputs and build != 190032022:
         parser.error("Use a separate output directory for other releases")
     with args.apk.open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
@@ -884,7 +899,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(args.apk) as z:
         package = Package(z, Path(tmp))
         scenery = Importer(package, out)
-        scenery.scenery()
+        scenery.scenery(source["apk_version"])
         if args.scenery_only:
             report = out / "report.json"
             if report.exists():
@@ -904,6 +919,8 @@ def main():
             print(task.__name__, flush=True)
             task()
         importer.errors.update(scenery.errors)
+        if gear := equipment(package, out, INPUT, digest):
+            print("equipment", gear[1], flush=True)
         importer.finish(build=build, apk_sha256=digest)
 
 

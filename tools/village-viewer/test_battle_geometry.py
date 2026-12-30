@@ -9,8 +9,8 @@ from battle_geometry import prepare_troops, source_span
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ASSETS = ROOT / ".tools/intl-inputs/190032019/assets"
-ATLAS = ROOT / "extracts/derived/village-viewer/apk-190032019/battle-clips/index.json"
+ASSETS = ROOT / ".tools/intl-inputs/190032022/assets"
+ATLAS = ROOT / "extracts/derived/village-viewer/apk-190032022/battle-clips/index.json"
 
 
 class TroopGeometryTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class TroopGeometryTests(unittest.TestCase):
             self.assertNotIn("4000002/1", actors)
             self.assertEqual(pack["settings"]["4000001/2"]["scales"]["attack"], .96)
 
-    @unittest.skipUnless(ATLAS.is_file() and (ASSETS / "csv/animations.csv").is_file(), "19.32.18 local atlas")
+    @unittest.skipUnless(ATLAS.is_file() and (ASSETS / "csv/animations.csv").is_file(), "19.32.21 local atlas")
     def test_local_level_scales_and_neutral_sizes(self):
         pack = json.loads(ATLAS.read_bytes())
         spans = prepare_troops(pack, ASSETS)

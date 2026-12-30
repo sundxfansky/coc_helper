@@ -188,9 +188,10 @@ def audit(repo, root, info):
             and set(plan["sprites"]) <= static,
             "Missing crafted stage: " + name,
         )
-    from game_version import ACTIVE_SEASONAL_DEFENSE, INTL_190032019
-    season = ACTIVE_SEASONAL_DEFENSE[INTL_190032019["apk_version"]] if src["apk_sha256"] == INTL_190032019["apk_sha256"] else \
-        [r["Name"] for r in rows(root, "seasonal_defense") if r["Name"]][-1]
+    from game_version import ACTIVE_SEASONAL_DEFENSE, INTL_RELEASES, INTL_190032022
+    # Unregistered builds may contain future records. A viewer preview
+    # does not determine the active event.
+    season = ACTIVE_SEASONAL_DEFENSE.get(src["apk_version"])
     stats = {
         "static": len(static),
         "placementRows": len(viewer["placements"]),
@@ -212,7 +213,8 @@ def audit(repo, root, info):
         "season": season,
         "crafted": plans,
     }
-    if src["apk_sha256"] == INTL_190032019["apk_sha256"]:
+    if src["apk_sha256"] in {release["apk_sha256"] for release in INTL_RELEASES}:
+        version = src["apk_version"]
         for key, value in {
             "static": 1763,
             "placementRows": 591,
@@ -222,17 +224,45 @@ def audit(repo, root, info):
             "frames": 100365,
             "levelEntries": 910,
             "unitIDs": 185,
-            "idle": 181,
-            "idleFrames": 9127,
-            "mergedSheets": 4358,
+            # Season 4 has four 36-frame candles in addition to the 176 common
+            # tracks. The five Season 5 tracks (292 frames) are not part of this export.
+            "idle": 180,
+            "idleFrames": 8979,
+            "mergedSheets": 4357,
             "season": "Season4",
         }.items():
-            check(stats[key] == value, f"19.32.18 regression: {key} = {stats[key]}")
+            check(stats[key] == value, f"{version} regression: {key} = {stats[key]}")
+        seasonal = {
+            label: extra["sheets"][sheet]["frames"]
+            for label, sheet in extra["buildings"].items()
+            if label.split("/")[0] in set(plans) | {
+                "Rocket Artillery Tower", "Minion Hive Launcher", "Goblin Thrower Tower"
+            }
+        }
+        check(
+            seasonal == {f"Inferno Candle/{level}": 36 for level in range(1, 5)},
+            f"{version} seasonal idle tracks do not match Season4",
+        )
         check(
             sum(stats["towerCrews"].values()) == 58
             and len(plans) == 3
             and set(plans) == {"Inferno Candle", "Headhunter Tower", "Cake Thrower"}
             and all(v["thresholds"] == [9, 18, 27] for v in plans.values()),
-            "19.32.18 layered art regression",
+            f"{version} layered art regression",
         )
+    if report.get("equipment") or (art / "equipment/index.json").is_file():
+        from intl_equipment import verify_equipment
+
+        _, gear = verify_equipment(
+            art, root / "inputs/assets/logic/character_items.csv", src["apk_sha256"]
+        )
+        check(gear["active"] == viewer["equipment"], "Viewer equipment coverage mismatch")
+        stats["equipment"] = gear
+    # An original 19.32.18 tree can predate equipment support. The active
+    # 19.32.21 runtime must include a complete pack from its own APK.
+    if src["apk_sha256"] == INTL_190032022["apk_sha256"]:
+        check("equipment" in stats, "19.32.21 requires the equipment pack. Re-import the APK.")
+        gear = stats["equipment"]
+        check((gear["active"], gear["icons"], gear["frames"]) == (45, 54, 158),
+              "19.32.21 equipment coverage regression")
     return stats

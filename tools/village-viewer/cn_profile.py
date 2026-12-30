@@ -15,6 +15,10 @@ APK_HASH = "446bdd8f30afa1b6c7100cda81ad9d2d572c3577c199928a99c3adc519a40920"
 
 # Canonical serialization of the 57 supported records, not the full proprietary database.
 PROFILE_HASH = "06c980e73aba8e8f607f816a2010172057d98ea72fe4e410a1effa7171fb1edf"
+INTL_PROFILE_HASHES = {
+    "190032019": "c68250166b77a627864293f5540c48f9d75752fafcb4f1106e449f9f2d0805df",
+    "190032022": "b21fc6f29a6321d4cab44f71c47a9b7930b2d04fb34ef3a775d00e4bc229ccf5",
+}
 
 
 def check_source(source):
@@ -33,11 +37,9 @@ def serialize(data):
 
 
 def check_international(source):
-    from game_version import INTL_190032019 as release
+    from game_version import INTL_RELEASES, input_source
 
-    expected = dict(release, apk_version_code=str(release["apk_version_code"]))
-    expected["content_root_sha1"] = expected.pop("fingerprint_sha")
-    if source != expected:
+    if not any(source == input_source(release) for release in INTL_RELEASES):
         raise ValueError("国际服数据库来源不匹配")
 
 
@@ -104,11 +106,7 @@ def parse_profile(raw, *, international=False):
     if set(data["entries"]) != {v["name"] for v in TYPES.values()} - {"EmptyHeroFlag"}:
         raise ValueError("配置条目不完整")
     data["digest"] = hashlib.sha256(serialize(data)).hexdigest()
-    expected = (
-        "c68250166b77a627864293f5540c48f9d75752fafcb4f1106e449f9f2d0805df"
-        if international
-        else PROFILE_HASH
-    )
+    expected = INTL_PROFILE_HASHES[data["source"]["apk_version_code"]] if international else PROFILE_HASH
     if data["digest"] != expected:
         raise ValueError("配置数值与已核验的版本不一致")
     return data

@@ -71,10 +71,10 @@ class VersionHistoryTest(unittest.TestCase):
 class ViewerVersionTest(unittest.TestCase):
     def test_image_and_resources_have_separate_identities(self):
         with patch.dict(os.environ, COCHELPER_APP_VERSION="1.2.34", COCHELPER_REVISION="a" * 40):
-            info = viewer_versions("19.32.18", container=True)
-        self.assertEqual(info, {"appVersion": "1.2.34", "resourceVersion": "19.32.18", "revision": "a" * 40})
+            info = viewer_versions("19.32.21", container=True)
+        self.assertEqual(info, {"appVersion": "1.2.34", "resourceVersion": "19.32.21", "revision": "a" * 40})
         for page in ("index.html", "army-editor.html", "village-editor.html"):
             body = index_page("zh-CN", page, versions=info).decode()
             self.assertIn('<dt>程序版本</dt><dd id="app-version">1.2.34</dd>', body)
-            self.assertIn('<dt>资源版本</dt><dd id="resource-version">19.32.18</dd>', body)
+            self.assertIn('<dt>资源版本</dt><dd id="resource-version">19.32.21</dd>', body)
         self.assertIn(b'class="settings-versions" hidden', index_page("en", preview=True))

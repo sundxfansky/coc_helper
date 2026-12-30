@@ -18,7 +18,7 @@ async function main() {
     });
     const info = await (await page.request.get(base + '/health')).json();
     assert.equal(info.runtime, 'docker');
-    assert.equal(info.build, 190032019);
+    assert.equal(info.build, 190032022);
     assert.equal(info.live, true);
     const cross = await page.request.post(base + '/api/scene', {
       headers: {Origin: 'https://foreign.invalid'}, data: {},
@@ -101,7 +101,7 @@ async function main() {
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#live-download')]);
     const file = await download.path();
     const recording = JSON.parse(await fs.readFile(file, 'utf8'));
-    assert.equal(recording.build, '19.32.18');
+    assert.equal(recording.build, '19.32.21');
     assert.ok(recording.document.cmd.length > 0);
     const replay = await after('/replay', () => page.click('#live-replay'));
     assert.equal(replay.matchesRecording, true);

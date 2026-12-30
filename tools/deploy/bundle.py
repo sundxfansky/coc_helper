@@ -14,16 +14,18 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/clash-replay'))
+sys.path.insert(0, str(ROOT / 'tools/village-viewer'))
+import intl_equipment
 from portable_runtime import BINARIES, PORTABLE, digest, verify_portable
 
-NAME = 'COCHelper-Runtime-19.32.18.zip'
-DATA = Path('.tools/intl-inputs/190032019')
-ART = Path('extracts/derived/village-viewer/apk-190032019')
+NAME = 'COCHelper-Runtime-19.32.21.zip'
+DATA = Path('.tools/intl-inputs/190032022')
+ART = Path('extracts/derived/village-viewer/apk-190032022')
 IMAGE = Path('.tools/docker-probe/api34.tar')
-BUILT = Path('macos/builds/nathannt/190032019')
+BUILT = Path('macos/builds/nathannt/190032022')
 PARTS = (DATA, ART, IMAGE, PORTABLE)
 IMAGE_SHA = 'cb925941e6a6885923d6903c5b1c2eec575026f4c33f68371cb930bab6f30397'
-INPUT_SHA = '8b7245e18d807dc52be2a7c36a0c72a26a816c063988a89ae67b4c08ffc4a703'
+INPUT_SHA = '47bbb6f9e800e512e5bd7f8e132399b2e845ab7db2af5b19006e66a2c25ac8d2'
 
 
 def require(ok, reason):
@@ -51,7 +53,7 @@ def regular(path):
 def validate(root, log):
     data, art = root / DATA, root / ART
     manifest = regular(data / 'inputs.json')
-    require(digest(manifest) == INPUT_SHA, '19.32.18 inputs.json SHA-256 mismatch')
+    require(digest(manifest) == INPUT_SHA, '19.32.21 inputs.json SHA-256 mismatch')
     info = json.loads(manifest.read_bytes())
     checks = {k: v for k, v in info['files'].items() if k.startswith(('assets/', 'lib/x86_64/'))}
     files = {p.relative_to(data).as_posix() for sub in ('assets', 'lib/x86_64')
@@ -66,7 +68,11 @@ def validate(root, log):
     require(digest(regular(root / IMAGE)) == IMAGE_SHA, 'api34.tar SHA-256 mismatch')
     log(f"{len(checks)} inputs · {info['counts']['entities']} database records · API 34 ✓")
     report = json.loads(regular(art / 'report.json').read_bytes())
-    require(str(report['build']) == '190032019' and report['static'], 'Incompatible artwork report')
+    require(str(report['build']) == '190032022' and report['static']
+            and report.get('apk_sha256') == info['source']['apk_sha256'], 'Incompatible artwork report')
+    _, gear = intl_equipment.verify_equipment(
+        art, data / 'assets/logic/character_items.csv', info['source']['apk_sha256'], decode=False)
+    log(f"{gear['active']} active equipment items · {gear['icons']} checked icons ✓")
     regular(art / 'shots.json')
     regular(art / 'reference-sprites/walls/manifest.json')
     sprites = art / 'rendered-sprites'

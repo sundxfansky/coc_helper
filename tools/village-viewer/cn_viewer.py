@@ -29,6 +29,7 @@ def cn_server(
     model = None
     if (
         international
+        and profile["source"]["apk_version_code"] == "190032019"
         and (offline.HERE / "builds/intl/model-190032019/intl-model").is_file()
     ):
         from macos import cn_battle as adapter

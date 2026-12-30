@@ -4,9 +4,9 @@ import csv
 from functools import lru_cache
 from pathlib import Path
 
-from armies import BUILD, DATA_ROOT
+from armies import DATA_ROOT, INTERNATIONAL
 
-DECODED = DATA_ROOT / ("assets" if BUILD == "19.32.18" else "decoded")
+DECODED = DATA_ROOT / ("assets" if INTERNATIONAL else "decoded")
 
 
 def table_path(root, section, name):

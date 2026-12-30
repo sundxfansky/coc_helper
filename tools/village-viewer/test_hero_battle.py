@@ -23,7 +23,7 @@ DROP = {"kind": "hero", "source_id": KING, "x": 1, "y": 2}
 CAST = {"kind": "hero_ability", "source_id": KING}
 POSITION = (768, 1280)
 AXE_POWER = {"uses": 3, "intervalMs": {1: 6500, 3: 7000, 12: 7500, 21: 8000, 33: 8000}, "aura": STORM}
-ASSETS = Path(__file__).resolve().parents[2] / ".tools/intl-inputs/190032019/assets"
+ASSETS = Path(__file__).resolve().parents[2] / ".tools/intl-inputs/190032022/assets"
 
 
 def loadout(*items):
@@ -39,7 +39,7 @@ def loadout(*items):
 
 
 class HeroBattleTests(unittest.TestCase):
-    @unittest.skipUnless((ASSETS / "logic/character_items.csv").is_file(), "19.32.18 tables")
+    @unittest.skipUnless((ASSETS / "logic/character_items.csv").is_file(), "19.32.21 tables")
     def test_equipment_uses_and_effect_plus_cooldown(self):
         powers = equipment_powers(ASSETS)
         self.assertEqual(powers[AXE]["aura"], STORM)

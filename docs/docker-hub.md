@@ -1,13 +1,15 @@
 # Docker 部署、发布和升级
 
-适用于国际服 19.32.18，构建 190032019。程序和完整运行资源以不同标签发布到 [GitHub 容器仓库（GHCR）](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) 的 `ghcr.io/sundxfansky/coc_helper`，支持匿名拉取。Docker Hub 保留历史版本，暂停更新。
+本分支对应国际服 19.32.21（构建 190032022）。程序和运行资源使用 [GHCR](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) 的独立标签。下文的匿名拉取和自动更新须等相应标签实际发布后才可用。保留旧站点和卷，跨版本请用独立项目验证。
+
+**本地构建**　把私有的 `COCHelper-Runtime-19.32.21.zip` 放在仓库根目录。在 8795 空闲的机器上依次执行 `docker compose -p cochelper-193221 build` 和 `docker compose -p cochelper-193221 up -d --wait`。从 `master` 下载的配置对应已发布版本。下方 GHCR 部署步骤需等对应的两份镜像均已发布后再使用。
 
 | 标签 | 用途 | 什么时候更新 |
 | --- | --- | --- |
-| `app-19.32.18` | 跟踪兼容官方资源 19.32.18 的最新程序 | 通过检查的 `master` 推送 |
+| `app-19.32.21` | 跟踪兼容官方资源 19.32.21 的最新程序 | 通过检查的 `master` 推送 |
 | `app-v1.0.0` | 按 COCHelper 程序版本指定镜像，首版为 1.0.0 | 每个新版本有自己的标签 |
 | `app-<40 位提交号>` | 同一个程序镜像的提交标签，用于指定版本 | 随程序一起发布 |
-| `runtime-19.32.18-40f9ae7c7bb4` | 资源导入器和已验证的 ZIP，含数据库、美术、API 34 文件、x86-64 运行库和适配层 | 首次迁移或资源版本变更时单独发布 |
+| `runtime-19.32.21-4df7de78aa68` | 资源导入器和已验证的 ZIP，含数据库、美术、API 34 文件、x86-64 运行库和适配层 | 首次迁移或资源版本变更时单独发布 |
 | `updater-<16 位摘要>` | 单文件部署的更新器，内置 Docker 客户端、Compose 和匹配的配置 | 更新脚本、构建配方或总配置变更时单独发布 |
 
 ## 一份 Compose 启动网站和自动更新
@@ -58,7 +60,7 @@ docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 docker compose -f compose.hub.yaml ps -a
 ```
 
-**本地已有原始 ZIP**。将 [compose.hub.yaml](../compose.hub.yaml) 和 [compose.zip.yaml](../compose.zip.yaml) 放在 `COCHelper-Runtime-19.32.18.zip` 旁。导入器使用与查看器相同的程序镜像，只读挂载 ZIP 并核对 SHA-256。也可用 `COCHELPER_RUNTIME_ZIP` 指定文件路径。
+**本地已有原始 ZIP**。将 [compose.hub.yaml](../compose.hub.yaml) 和 [compose.zip.yaml](../compose.zip.yaml) 放在 `COCHelper-Runtime-19.32.21.zip` 旁。导入器使用与查看器相同的程序镜像，只读挂载 ZIP 并核对 SHA-256。也可用 `COCHELPER_RUNTIME_ZIP` 指定文件路径。
 
 ```sh
 export COCHELPER_REPOSITORY=ghcr.io/sundxfansky/coc_helper
@@ -68,7 +70,7 @@ docker compose -f compose.hub.yaml -f compose.zip.yaml up -d --wait --wait-timeo
 **本地已有完整资源镜像**。先加载离线包，再指定本地资源仓库。此模式禁用资源拉取，程序仍从公开仓库获取。
 
 ```sh
-docker load -i runtime-19.32.18-40f9ae7c7bb4.tar.gz
+docker load -i runtime-19.32.21-4df7de78aa68.tar.gz
 export COCHELPER_REPOSITORY=ghcr.io/sundxfansky/coc_helper
 export COCHELPER_RUNTIME_REPOSITORY=local/cochelper
 export COCHELPER_RUNTIME_PULL_POLICY=never
@@ -100,7 +102,7 @@ docker compose -f compose.hub.yaml up -d --no-deps --wait --wait-timeout 300 vie
 ```sh
 runtime_repo="${COCHELPER_RUNTIME_REPOSITORY:-${COCHELPER_REPOSITORY:-ghcr.io/sundxfansky/coc_helper}}"
 if [ "${COCHELPER_RUNTIME_PULL_POLICY:-missing}" != never ]; then
-  docker pull --platform linux/amd64 "$runtime_repo:runtime-19.32.18-40f9ae7c7bb4"
+  docker pull --platform linux/amd64 "$runtime_repo:runtime-19.32.21-4df7de78aa68"
 fi
 python3 -B tools/deploy/images.py export-runtime "$runtime_repo"
 ```
@@ -139,7 +141,7 @@ curl -fsS http://127.0.0.1:8795/health
 
 [发布工作流](../.github/workflows/publish-app.yml)只在 `sundxfansky/coc_helper` 的 `master` 上发布。它通过短期 `GITHUB_TOKEN` 写入 GHCR，权限为 `contents: read` 和 `packages: write`。不需要 Docker Hub 凭据。请只给受信维护者修改工作流和推送到该分支的权限。
 
-首次迁移从原公开镜像的固定摘要取出 ZIP，核对完整 SHA-256 后，在只含导入脚本和 ZIP 的隔离目录中构建资源镜像。后续发布使用匿名 Compose 拉取，并核对 [资源镜像](https://github.com/users/sundxfansky/packages/container/coc_helper/1859553861?tag=runtime-19.32.18-40f9ae7c7bb4) 的摘要 `sha256:54878c0c5db02ee1d4945031f4020dfb4d9d9e80a38ee0042da6a25069260e58`。日常发布复用已核验的资源镜像。程序镜像使用 NDK 28.2.13676358 从源码编译桥接库并校验哈希，因此即使原始 ZIP 内是旧版桥接库，容器也会使用修复了 TH19 驻军的版本。发布前会验证 Compose 启动、原生战斗、实时下兵、回放和 TH19 驻军，先推送提交标签和程序版本标签，最后更新 `app-19.32.18`。发布后使用独立的空认证目录拉取三个镜像，检查提交标签、程序版本标签、兼容资源的更新标签指向同一份程序镜像。
+使用经核验的本地 ZIP 在隔离目录构建资源镜像。此版本的 ZIP SHA-256 为 `4df7de78aa68c232d29a2ac425ad9a0edcfad27190970fb6a47910879ea36bec`。本地镜像摘要为 `sha256:90cc4517753868ff5753faed4562334c3aae100aa5b981b6d88cb950eeea77a4`。确认分发授权后才能单独发布资源，合入 `master` 前核对远程摘要与工作流及 Compose 配置一致。日常发布使用 NDK 28.2.13676358 编译并核验 19.32.21 桥接库。先验证 Compose 启动、原生战斗、实时下兵、回放和 19 本驻军，再发布程序镜像与更新标签 `app-19.32.21`。
 
 修改 `tools/deploy/hub_vps.py`、`tools/deploy/Dockerfile.updater` 或 `compose.all.yaml` 后，执行 `python3 -B tools/deploy/updater_tag.py --write` 并提交更新后的总配置。发布工作流校验标签，按需构建 `linux/amd64` 和 `linux/arm64` 更新器，再检查匿名拉取及内置 Compose。网站和资源仍使用 `linux/amd64`。
 
@@ -156,7 +158,7 @@ python3 -B tools/deploy/images.py push-app "$COCHELPER_REPOSITORY" --use-docker-
 
 ### 单独发布完整资源
 
-仅在有权再分发所含第三方库和美术时使用。将已验证的 `COCHelper-Runtime-19.32.18.zip` 放在项目根目录，或用 `--zip` 指定文件。脚本在构建和推送前都会检查资源内容。若程序和资源需要不同访问权限，请分包管理，或用本地 ZIP。
+仅在有权再分发所含第三方库和美术时使用。将已验证的 `COCHelper-Runtime-19.32.21.zip` 放在项目根目录，或用 `--zip` 指定文件。脚本在构建和推送前都会检查资源内容。若程序和资源需要不同访问权限，请分包管理，或用本地 ZIP。
 
 ```sh
 python3 -B tools/deploy/images.py build-runtime "$COCHELPER_REPOSITORY"
@@ -169,7 +171,7 @@ python3 -B tools/deploy/images.py push-runtime "$COCHELPER_REPOSITORY" --use-doc
 
 本节仅供已经有网站、只想增加独立更新器的用户使用。新站点推荐[一份 Compose 启动网站和自动更新](#一份-compose-启动网站和自动更新)。
 
-Linux 部署可单独启动 `cochelper-updater` 项目。推送到 `master` 后，GitHub Actions 通过测试并发布新版。更新容器在启动时和之后每 10 分钟拉取一次 `ghcr.io/sundxfansky/coc_helper:app-19.32.18`。镜像摘要相同时保持原站点运行。发现新版本后只重建 `viewer`，保留配兵卷、资源卷、原端口和实时对战名额。无需在宿主机上安装 Python、Git 或定时服务。
+Linux 部署可单独启动 `cochelper-updater` 项目。推送到 `master` 后，GitHub Actions 通过测试并发布新版。更新容器在启动时和之后每 10 分钟拉取一次 `ghcr.io/sundxfansky/coc_helper:app-19.32.21`。镜像摘要相同时保持原站点运行。发现新版本后只重建 `viewer`，保留配兵卷、资源卷、原端口和实时对战名额。无需在宿主机上安装 Python、Git 或定时服务。
 
 **适用范围**　使用本机 Docker Engine、支持内联 Dockerfile 的 Compose 和独立部署目录。支持原版 [compose.hub.yaml](../compose.hub.yaml) 和带网关的原版离线 VPS 安装，端口为 `127.0.0.1:8795`。新站点先按[首次启动](#立即运行和本地开发)运行网站。已使用 systemd 或前台 `watch` 时，等升级结束再停用旧更新器，保留原有状态文件。开发挂载、自定义覆盖、`.env`、固定版本或第三方镜像需要先检查配置。
 
@@ -218,7 +220,7 @@ docker compose -f compose.updater.yaml logs -f --tail 30
 
 本节供选择在宿主机直接运行 Python 的服务器使用。已启用 Docker 更新器时可跳过。
 
-GitHub Actions 发布程序镜像，服务器需要单独启用检查。此方式适用于 Linux 上用原版 [compose.hub.yaml](../compose.hub.yaml) 直接启动的服务，默认项目名 `cochelper-local`，本机端口 `127.0.0.1:8795`，程序跟踪 `ghcr.io/sundxfansky/coc_helper:app-19.32.18`。使用离线安装包和网关时，请跳到[离线安装](#把已安装的-vps-接入更新)。
+GitHub Actions 发布程序镜像，服务器需要单独启用检查。此方式适用于 Linux 上用原版 [compose.hub.yaml](../compose.hub.yaml) 直接启动的服务，默认项目名 `cochelper-local`，本机端口 `127.0.0.1:8795`，程序跟踪 `ghcr.io/sundxfansky/coc_helper:app-19.32.21`。使用离线安装包和网关时，请跳到[离线安装](#把已安装的-vps-接入更新)。
 
 将同一版本的 [hub_vps.py](../tools/deploy/hub_vps.py) 和 [cochelper-update.service](../tools/deploy/cochelper-update.service) 放在服务器部署目录下。先保存重要回放，等待战斗和排队结束，再在该目录执行以下命令。示例使用 Python 3.9+ 和支持 `--wait` 的 Docker Compose。
 
@@ -232,24 +234,24 @@ python3 -I -B hub_vps.py status --hub-compose compose.hub.yaml
 确认 `pending` 为 `false`、`health.revision` 正确并能通过网站打开村庄后，选择一种方式持续检查。
 
 - 前台运行 `python3 -I -B hub_vps.py watch --hub-compose compose.hub.yaml`。
-- 使用 systemd 时，先在服务模板的副本里把 `ConditionPathExists` 和 `WorkingDirectory` 里的 `%h/COCHelper-VPS-19.32.18-amd64` 改为实际部署目录，将 `ExecStart` 改为 `/usr/bin/python3 -I -B hub_vps.py watch --hub-compose compose.hub.yaml`。模板使用 root，脚本和部署目录应由该账户管理。核对没有同名服务冲突后，按下方的 systemd 命令安装和启用。
+- 使用 systemd 时，先在服务模板的副本里把 `ConditionPathExists` 和 `WorkingDirectory` 里的 `%h/COCHelper-VPS-19.32.21-amd64` 改为实际部署目录，将 `ExecStart` 改为 `/usr/bin/python3 -I -B hub_vps.py watch --hub-compose compose.hub.yaml`。模板使用 root，脚本和部署目录应由该账户管理。核对没有同名服务冲突后，按下方的 systemd 命令安装和启用。
 
 更新器启动时立即检查，以后每 10 分钟检查一次。实时对局或排队中会暂缓，切换时网页会短暂中断。验证失败会尝试恢复上一版并屏蔽失败的镜像摘要。手动使用下方操作表中的命令时也要追加 `--hub-compose compose.hub.yaml`。请保留 `.cochelper-hub.json` 和 `.cochelper-viewer.yaml`。直接用 Compose 重建时要同时指定 `-f compose.hub.yaml -f .cochelper-viewer.yaml`，否则会绕过已固定的程序版本。
 
 ## 把已安装的 VPS 接入更新
 
-适用于原版 `COCHelper-VPS-19.32.18-amd64` 离线安装，也兼容独立的 `9c52535` 前端补丁。原始的 `compose.yaml`、网关、配兵卷和资源卷必须保留。脚本遇到自定义配置会停下，先核对差异。使用 Python 3.9+ 和支持 [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value) 的 Docker Compose 2.24.4 或更高版本。
+适用于原版 `COCHelper-VPS-19.32.21-amd64` 离线安装，也兼容独立的 `9c52535` 前端补丁。原始的 `compose.yaml`、网关、配兵卷和资源卷必须保留。脚本遇到自定义配置会停下，先核对差异。使用 Python 3.9+ 和支持 [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value) 的 Docker Compose 2.24.4 或更高版本。
 
 第一次接入时请先结束战斗并导出未保存的回放，旧服务没有实时状态标记。用受信 SSH 连接将 [hub_vps.py](../tools/deploy/hub_vps.py) 和 [cochelper-update.service](../tools/deploy/cochelper-update.service) 传到 VPS 的安装目录。下面的示例使用默认 SSH 端口，非默认端口可在 `scp` 中加 `-P 端口`。
 
 ```sh
-scp tools/deploy/hub_vps.py tools/deploy/cochelper-update.service root@vps:COCHelper-VPS-19.32.18-amd64/
+scp tools/deploy/hub_vps.py tools/deploy/cochelper-update.service root@vps:COCHelper-VPS-19.32.21-amd64/
 ```
 
 在 VPS 上进入安装目录，使用 `--use-installed-runtime` 复用原版 ZIP 和资源卷。首次接入会读取并核验本地文件，仅拉程序和重建 `viewer`。服务切换时会短暂中断。Lucky 继续指向原来的 `127.0.0.1:8795`，保持原有 Host 和 Origin 配置。请保留反代的访问控制，查看器自身没有登录功能。
 
 ```sh
-cd ~/COCHelper-VPS-19.32.18-amd64
+cd ~/COCHelper-VPS-19.32.21-amd64
 python3 hub_vps.py migrate --repository ghcr.io/sundxfansky/coc_helper --use-installed-runtime
 python3 hub_vps.py status
 ```

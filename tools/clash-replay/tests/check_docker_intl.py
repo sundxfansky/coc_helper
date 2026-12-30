@@ -9,7 +9,7 @@ SOURCE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SOURCE))
 from intl_runtime import BRIDGE, digest, docker_command, verify_inputs
 
-REPORT = BRIDGE / "docker-190032019.json"
+REPORT = BRIDGE / "docker-190032022.json"
 
 
 def main():

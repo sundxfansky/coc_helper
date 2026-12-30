@@ -21,13 +21,13 @@ async function main() {
     assert.equal(health.status(), 200);
     const info = await health.json();
     assert.match(info.appVersion, /^(?:\d+\.\d+\.\d+(?:-dev)?|local)$/);
-    assert.equal(info.resourceVersion, '19.32.18');
+    assert.equal(info.resourceVersion, '19.32.21');
     assert.match(info.revision, /^(?:[0-9a-f]{40}|local)$/);
     if (dataMode) {
-      assert.equal(info.intl.version, '19.32.18');
+      assert.equal(info.intl.version, '19.32.21');
       assert.equal(info.intl.native, false);
     } else {
-      assert.equal(info.build, 190032019);
+      assert.equal(info.build, 190032022);
       assert.equal(info.version, info.resourceVersion);
       assert.equal(info.engine, 'libg');
     }

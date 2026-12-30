@@ -27,20 +27,20 @@ PY="${ART_PYTHON:-.tools/art-python/bin/python}"
 核对 `package`、`source`、`missingX86`、附件数量与库变更。APK 指纹是包内一致性检查，不是发行方签名证明。缺失 split、错误渠道、意外内容或校验失败时停止并说明缺项。只处理国际服 `com.supercell.clashofclans`；国服流程当前不在此技能范围内。
 
 ```sh
-# 已有 19.32.18 部署基准时的完整迁移。首次使用见下方说明。
-BASE=.tools/intl-inputs/190032019/inputs.json
-BASELINE=.tools/release-baselines/190032019
+# 已有 19.32.21 部署基准时的完整迁移。首次使用见下方说明。
+BASE=.tools/intl-inputs/190032022/inputs.json
+BASELINE=.tools/release-baselines/190032022
 "$PY" -B "$S/port.py" run "$APK" --baseline "$BASE"
 # 把命令输出 Run: 后面的路径作为 RUN。不要复用上一版的路径。
 "$PY" -B "$S/port.py" verify "$RUN"
 "$PY" -B "$S/compare.py" "$BASE" "$RUN" \
-  --baseline-art extracts/derived/village-viewer/apk-190032019 \
+  --baseline-art extracts/derived/village-viewer/apk-190032022 \
   --baseline-inventory "$BASELINE/inventory.json" \
   --baseline-summary "$BASELINE/verified.json"
 ```
 
-- `BASE` 不存在时省略 `--baseline` 和 `compare.py`，国际服默认对照 `.tools/intl-inputs/190032019/inputs.json`（如存在）；下一次优先改成最近已验收的同渠道版本，不把刚生成的目录当基准。仅国际服流程纳入本 Skill；本项目不保留或验证国服 APK 副本。仅数据任务用 `--data-only`。
-- 输出默认为 `.tools/apk-ports/<versionCode>-<SHA256前12位>/`；禁止覆盖。如果已有同一份 APK 的目录，核对完整 SHA 后直接 `verify`。国际服已生成数据但没有 `art/` 时可用 `port.py art "$RUN" --apk "$APK"` 续建。重建用 `run ... --output "$NEW_DIR"` 指向新的忽略目录。锁文件不一致时查明原因，不刷新锁来掩盖错误。当前部署基准只存放 `.tools/release-baselines/190032019/` 两个小 JSON（源表摘要和美术验收摘要）；原始数据库、库文件和贴图直接读取项目本地的运行目录，不保留重复 APK 导入副本。
+- `BASE` 不存在时省略 `--baseline` 和 `compare.py`，国际服默认从已安装的版本中选择最近且与待查包不同的版本，先检查 190032022，再检查 190032019。仅国际服流程纳入本 Skill；本项目不保留或验证国服 APK 副本。仅数据任务用 `--data-only`。
+- 输出默认为 `.tools/apk-ports/<versionCode>-<SHA256前12位>/`；禁止覆盖。如果已有同一份 APK 的目录，核对完整 SHA 后直接 `verify`。国际服已生成数据但没有 `art/` 时可用 `port.py art "$RUN" --apk "$APK"` 续建。重建用 `run ... --output "$NEW_DIR"` 指向新的忽略目录。锁文件不一致时查明原因，不刷新锁来掩盖错误。当前部署基准只存放 `.tools/release-baselines/190032022/` 两个小 JSON（源表摘要和美术验收摘要）；原始数据库、库文件和贴图直接读取项目本地的运行目录，不保留重复 APK 导入副本。
 - 查看 `inventory.json`、`inputs/inputs.json`、`verified.json` 或 `data-check.json`，特别是 `schemaChanges`、`profileError`、`outsideViewerStyles`、`missingShots` 和比较结果的 `removed`、`uncompared`。`verify` 验证已有阶段，纯数据目录的成功不代表有美术。验证失败则定位并修复相应解析器或版本映射，重新生成，再跑验收。不要根据旧版数字强行补齐新包。
 - 用户要求完整迁移时，继续按 [清单](references/porting.md) 处理版本注册、查看器、原生兼容与 UI 实测。`port.py` 不加载 APK 的原生库；原生支持取决于对应版本的受支持桥和实跑结果。缺适配时保留已成功的层，给出可复现的阻塞点，禁止冒用旧构建、关闭校验或将旧版健康检查当新版证据。
 - 不要擅自更改默认入口、不停止现有端口或替换已验证目录。切换正在使用的默认版本或清理旧文件需用户明确同意。不要将 APK、素材、数据库和原生库打包发布。

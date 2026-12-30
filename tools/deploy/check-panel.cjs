@@ -12,7 +12,7 @@ async function main() {
     page.on('pageerror', error => errors.push(error.message));
     page.setDefaultTimeout(15000);
     const health = await page.request.get('http://127.0.0.1:8795/health');
-    assert.equal((await health.json()).build,190032019);
+    assert.equal((await health.json()).build,190032022);
     assert.equal((await page.request.post(base+'/deploy')).status(),403);
     await page.goto(base);
     await page.waitForSelector('#start:enabled');

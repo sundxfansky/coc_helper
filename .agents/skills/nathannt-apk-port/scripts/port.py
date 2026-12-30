@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import uuid
@@ -82,6 +83,80 @@ def badging(apk):
     return fields
 
 
+OVERLAY = "assets/optional-client-overlay/"
+# Signer of the locally verified 19.32.18 international reference APK.
+INTL_SIGNER = "9ea146d935c0be2e4b576396e6a5e1de6dcb69a71af4e417b0a5b8fe8e0d4d9c"
+
+
+def verify_overlay_signer(apk):
+    sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
+               or Path.home() / "Library/Android/sdk")
+    tools = sorted(sdk.glob("build-tools/*/apksigner"), reverse=True)
+    tool = os.environ.get("APKSIGNER") or shutil.which("apksigner") or (tools[0] if tools else None)
+    check(tool, "Android SDK apksigner is required for optional-client-overlay")
+    env = os.environ.copy()
+    jbr = Path("/Applications/Android Studio.app/Contents/jbr/Contents/Home")
+    if jbr.is_dir():
+        env.setdefault("JAVA_HOME", str(jbr))
+    result = subprocess.run([tool, "verify", "--verbose", "--print-certs", apk],
+                            env=env, capture_output=True, text=True, timeout=120)
+    check(result.returncode == 0, "APK signature verification failed: " + result.stderr[:400])
+    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)$",
+                         result.stdout, re.MULTILINE)
+    check(signers == [INTL_SIGNER] and "Number of signers: 1" in result.stdout
+          and re.search(r"^Verified using v[23] scheme .*: true$", result.stdout, re.MULTILINE),
+          "Expected the signed international APK (v2/v3) matching the local reference")
+    return signers[0]
+
+
+def inspect_overlay(apk, z, names, package):
+    """Validate the separately manifested, signed client overlay. Never exempt base assets."""
+    members = {n for n in names if n.startswith(OVERLAY) and not n.endswith("/")}
+    if not members:
+        return None
+    check(package == INTL, "Unexpected channel for optional overlay")
+    signer = verify_overlay_signer(apk)
+    manifest = json.loads(z.read(OVERLAY + "manifest.json"))
+    hidden = json.loads(z.read(OVERLAY + "hidden-metas.json"))
+    check(manifest["name"] == "optional-client-overlay" and hidden["version"] == 1,
+          "Unexpected client overlay format")
+    declared = manifest["bundleAttachments"]
+    paths = {"assets/" + name for name in declared}
+    check(len(paths) == len(declared) and paths and all(
+        re.fullmatch(OVERLAY + r"attachments/[0-9a-f]{32}\.scattachment", n) for n in paths
+    ), "Invalid overlay attachment list")
+    indices = manifest["assetIndices"]
+    check(len(indices) == 1 and indices[0]["fileName"] == "overlay.scindex"
+          and indices[0]["type"] == "client", "Unexpected overlay index")
+    check(members == paths | {OVERLAY + name for name in
+          ("manifest.json", "hidden-metas.json", "overlay.scindex")},
+          "Missing or unexpected overlay files")
+    check(not manifest["baseAttachmentReferences"], "Unrecognised overlay base references")
+    assets = indices[0]["assets"]
+    check(len({a["id"] for a in assets}) == len(assets) and assets and
+          all(re.fullmatch(r"[0-9a-f]{16}", a["dataHash"]) for a in assets),
+          "Invalid overlay asset index")
+    logical = {}
+    for name in sorted(paths):
+        with z.open(name) as f:
+            version, offset, length = struct.unpack("<III", f.read(12))
+            check(version == 1 and 0 < length <= offset - 12 <= 1024 and offset < z.getinfo(name).file_size,
+                  "Invalid overlay attachment header")
+            label = f.read(length).decode()
+            check(re.fullmatch(r"source_assets:/sc/[a-zA-Z0-9_-]+\.(sc|sctx)", label),
+                  "Unexpected overlay resource path")
+            logical[name] = label
+    metas = {v.removeprefix("source_assets:/") + ".meta" for v in logical.values()}
+    check(len(metas) == len(logical) == len(hidden["metas"]) and metas == set(hidden["metas"]),
+          "Overlay attachment/metadata mismatch")
+    hashes = {}
+    for name in sorted(members):
+        with z.open(name) as stream:
+            hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"signerSha256": signer, "attachments": logical, "sha256": hashes,
+            "assets": assets, "additions": manifest["additions"], "replacements": manifest["replacements"]}
+
+
 def inspect(apk):
     from run_standalone import LIBRARIES
 
@@ -117,7 +192,11 @@ def inspect(apk):
             + str(sorted(expected.symmetric_difference(tables))[:10]),
         )
         attachments = {n for n in names if n.endswith(".scattachment")}
-        for n in [*tables, EFFECTS, *sorted(attachments)]:
+        overlay = inspect_overlay(apk, z, names, fields["name"])
+        overlay_names = set(overlay["attachments"]) if overlay else set()
+        # Keep checking any overlaid member also declared by the main fingerprint.
+        checked = attachments - (overlay_names - hashes.keys())
+        for n in [*tables, EFFECTS, *sorted(checked)]:
             with z.open(n) as stream:
                 check(
                     hashlib.file_digest(stream, "sha1").hexdigest() == hashes.get(n),
@@ -141,6 +220,7 @@ def inspect(apk):
             "tables": {n: hashes[n] for n in tables},
             "effectsSha1": hashes[EFFECTS],
             "attachments": len(attachments),
+            **({"clientOverlay": overlay} if overlay else {}),
             "notBundledAttachments": sum(
                 n.endswith(".scattachment") and n not in names for n in hashes
             ),
@@ -271,7 +351,7 @@ def stage(apk, info, root, base):
     with TemporaryDirectory(dir=root) as tmp:
         tmp = Path(tmp)
         target = tmp / "inputs"
-        if src["apk_sha256"] == prepare_intl.RELEASE["apk_sha256"]:
+        if src["apk_sha256"] in prepare_intl.BY_APK:
             report = prepare_intl.prepare(apk, target)
         else:
             report = candidate(apk, info, target, tmp / "scratch")
@@ -414,9 +494,12 @@ def main():
         info = inspect(apk)
         base = a.baseline
         if not base and info["package"] == INTL:
-            default = repo / ".tools/intl-inputs/190032019/inputs.json"
-            if default.is_file():
-                base = default
+            from game_version import INTL_RELEASES
+            for release in reversed(INTL_RELEASES):
+                default = repo / ".tools/intl-inputs" / str(release["apk_version_code"]) / "inputs.json"
+                if default.is_file() and release["apk_sha256"] != info["source"]["apk_sha256"]:
+                    base = default
+                    break
         compare(info, base)
         if a.action == "inspect":
             print(json.dumps(info, indent=2))

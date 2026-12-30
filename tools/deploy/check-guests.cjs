@@ -1,4 +1,4 @@
-// Use an idle, disposable Docker 19.32.18 instance with the default two live slots.
+// Use an idle, disposable Docker 19.32.21 instance with the default two live slots.
 // This creates a test guest army in its persistent volume.
 const assert = require("node:assert/strict");
 const {chromium} = require("playwright");
@@ -210,7 +210,7 @@ async function main() {
     await d.locator("#deployment-orders li").first().waitFor();
     const plan = await after(d, "/api/inference", () => d.click("#run-inference"));
     assert.equal(plan.data.result.scoreFinalized, true);
-    assert.equal(plan.data.recording.build, "19.32.18");
+    assert.equal(plan.data.recording.build, "19.32.21");
     await sharing(d, b, plan.data.studioKey);
     await home(d);
     console.log("Two simultaneous native sessions, planned scoring, private Studio and explicit share/revoke passed");

@@ -14,7 +14,7 @@ import {guest, guestKey} from "./guest.js";
 import {recentReplays} from "./guest-replays.js";
 import { getDefenseProfile } from "./defense-profile.js";
 import { liveActorMotion, liveBattle, liveProjectileMotion } from "./live-mode.js";
-import { REVIVE_SPELL, heroPower, plannedPower, portraitAction, showHeroState } from "./hero-cards.js";
+import { REVIVE_SPELL, heroPower, plannedCasts, plannedPower, portraitAction, showEquipment, showHeroState } from "./hero-cards.js";
 import { beamKey, replayPlayback } from "./replay-playback.js";
 
 const toggle = document.getElementById("toggle-inference");
@@ -74,7 +74,7 @@ const reserveUnits = document.getElementById("replay-reserve-units");
 const reserveCount = document.getElementById("replay-reserve-count");
 const clock = document.getElementById("replay-clock");
 const time = document.getElementById("replay-time");
-const nativeViewer = document.documentElement.dataset.nativeBuild === "190032019";
+const nativeViewer = document.documentElement.dataset.nativeBuild === "190032022";
 const nativeHelp = document.getElementById("native-help");
 const seek = document.getElementById("replay-seek");
 const pauseReplay = document.getElementById("replay-pause");
@@ -744,9 +744,9 @@ function equippedItems(hero) {
     .map(id => ({ id, level: 1 }));
 }
 
-function loadoutIcons(hero) {
+function loadoutIcons(hero, equipment = hero && equippedItems(hero)) {
   if (!hero) return null;
-  const entries = equippedItems(hero).map(item => ({ ...item, kind: "equipment" }));
+  const entries = equipment.map(item => ({ ...item, kind: "equipment" }));
   if (hero.pet) entries.push({ ...hero.pet, kind: "pet" });
   if (!entries.length) return null;
 
@@ -759,6 +759,8 @@ function loadoutIcons(hero) {
     const badge = document.createElement("span");
     badge.className = "unit-loadout-item";
     badge.dataset.kind = kind;
+    badge.dataset.item = id;
+    if (kind === "equipment" && item?.power) badge.dataset.uses = item.power.uses;
     const key = item?.name ?? id;
     const name = itemLabel(key, language);
     const group = kind === "pet" ? t("army_pet") : t("editor_group_equipment");
@@ -817,7 +819,10 @@ function updateUnitCards() {
     const remaining = interactive ? liveState ? liveCount(unit) : unit.count : remainingTroops(unit);
     const hero = interactive && unit.hero && liveState?.heroStates?.[unit.source_id];
     const portrait = hero && heroCommand(unit.source_id);
-    if (unit.hero) showHeroState(card, hero, liveState?.tick, liveState?.tickMs, Boolean(portrait?.target_hero), t);
+    if (unit.hero) {
+      const casts = interactive ? 0 : plannedCasts(orders, unit.source_id).length;
+      showHeroState(card, hero, liveState?.tick, liveState?.tickMs, Boolean(portrait?.target_hero), t, casts);
+    }
     const count = card.querySelector(".unit-count");
     const shown = remaining * (unit.passengers ?? 1);
     const text = strip || remaining === unit.count ? `×${shown.toLocaleString(locale)}` : `${shown}/${unit.passengers ?? unit.count}`;
@@ -836,7 +841,8 @@ function updateUnitCards() {
     card.setAttribute("aria-pressed", String(!card.disabled && !ready && selectedSource === unit.source_id));
     if (strip && specialOrders[unit.kind] && !hero) {
       const label = ready ? t(unit.kind === "hero" ? "field_ready" : "field_release") : "";
-      card.dataset.hint = [card.dataset.description, label].filter(Boolean).join("\n");
+      card.dataset.hint = [card.dataset.description, unit.hero && card.getAttribute("aria-description"), label]
+        .filter(Boolean).join("\n");
       card.setAttribute("aria-label", card.dataset.hint);
       const hp = card.querySelector(".unit-health");
       if (hp) {
@@ -1102,7 +1108,7 @@ function showComposition(updateSieges = true) {
     const loadout = loadoutIcons(unit.hero);
     const card = document.createElement("button");
     card.type = "button";
-    const hints = loadout ? [...loadout.children].map(badge => badge.dataset.label) : [];
+    const hints = [];
     if (unit.donated) hints.push(t("army_card_stock", {own: unit.stock, donated: unit.donated}));
     if (unit.kind === "siege") hints.push(t("one_siege_per_battle"));
     if (unit.troops) {
@@ -1149,8 +1155,12 @@ function buildUnitCard(card, unit, loadout) {
     badge.textContent = unit.donated ? t("army_donated_count", {count: unit.donated}) : t("army_castle_badge");
     card.append(badge);
   }
+  if (unit.kind === "hero") {
+    card.dataset.description = title;
+    showEquipment(card, 0, t);
+  }
   if (nativeViewer && specialOrders[unit.kind]) {
-    card.dataset.description = card.dataset.hint;
+    if (unit.kind !== "hero") card.dataset.description = card.dataset.hint;
     const health = document.createElement("progress");
     health.className = "unit-health";
     health.setAttribute("aria-hidden", "true");
@@ -1232,7 +1242,7 @@ function resetPlan() {
   resetReplay();
 }
 
-// A complete, non-persistent practice roster for the 19.32.18 field.
+// A complete, non-persistent practice roster for the 19.32.21 field.
 // Keep the version-specific heroes and loadouts out of the shared examples.
 const deploymentPractice = {
   format_version: 2,
@@ -1460,7 +1470,7 @@ function replayReserveTimeline(inventory, tickMs) {
   const heroes = [];
   const cards = roster.map(unit => {
     const card = document.createElement("li");
-    const count = buildUnitCard(card, unit);
+    const count = buildUnitCard(card, unit, loadoutIcons(unit.hero, unit.hero?.equipment ?? []));
     const frames = inventory.heroFrames?.[unit.source_id];
     if (unit.kind === "hero" && frames?.length) heroes.push({card, frames, index: -1});
     count.textContent = `×${unit.count.toLocaleString(locale)}`;

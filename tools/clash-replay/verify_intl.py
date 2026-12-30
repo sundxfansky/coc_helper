@@ -1,4 +1,4 @@
-"""Verify the 19.32.18 Docker bridge or run a trusted local Home Village replay."""
+"""Verify the 19.32.21 Docker bridge or run a trusted local Home Village replay."""
 
 import argparse
 import json
@@ -95,8 +95,8 @@ def load_case(path):
         require(
             raw["format"] == "clash-playground-replay"
             and raw.get("version") == 1
-            and raw.get("build") == "19.32.18",
-            "Expected a 19.32.18 recording",
+            and raw.get("build") == "19.32.21",
+            "Expected a 19.32.21 recording",
         )
         expected = raw.get("result")
         if expected is not None:
@@ -156,6 +156,8 @@ def check_live(pool, doc, expected):
             and sample["actorVisualFrame"][1],
             "No live deployment",
         )
+        require(not sample["scoreFinalized"] and sample["destruction"] == 0,
+                "The single-building control was scored before the first hit")
         finish = session.live_step(doc["end_tick"])
         require(checked(finish, doc) == expected, "Live and recorded results differ")
         reset = session.reset()
@@ -265,7 +267,7 @@ def suite(command, report):
     report["coldStarts"] = repeats(command, template)
     score = report["coldStarts"][0]
     require(
-        score["scoreFinalized"] and score["destruction"] > 0,
+        score["scoreFinalized"] and score["stars"] == 3 and score["destruction"] == 100,
         "Control attack did not finish",
     )
     report["nativeBattleExecuted"] = True
@@ -338,14 +340,14 @@ def main():
     parser.add_argument(
         "--replay",
         type=Path,
-        help="Trusted local raw attack.json or 19.32.18 recording",
+        help="Trusted local raw attack.json or 19.32.21 recording",
     )
     args = parser.parse_args()
     if args.replay:
         doc, expected = load_case(args.replay)
     command, report = prepare_worker(args.ndk)
     print(
-        "国际服 19.32.18 · Docker x86_64 · 构建",
+        "国际服 19.32.21 · Docker x86_64 · 构建",
         report["guest"]["bridgeBuild"],
         flush=True,
     )

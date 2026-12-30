@@ -74,16 +74,18 @@ def build_worker(destination, *, ndk=DEFAULT_NDK, library_dir=None, abi="x86_64"
     """Compile the protocol worker. Only x86-64 ships a built-in engine adapter."""
     if abi not in ("x86_64", "arm64-v8a"):
         raise ValueError(f"Unsupported Android ABI: {abi}")
-    if client_build is not None and (abi != "x86_64" or client_build not in (190032005, 190032019)):
+    if client_build is not None and (abi != "x86_64" or client_build not in (190032005, 190032019, 190032022)):
         raise ValueError("Unsupported built-in client build or ABI.")
     if abi == "arm64-v8a" and library_dir is not None:
         raise ValueError("The ARM64 worker requires a separate compatible bridge, not an x86-64 bundle.")
     destination = Path(destination).resolve()
     library_dir = destination if library_dir is None else Path(library_dir).resolve()
-    if client_build == 190032019:
+    if client_build in (190032019, 190032022):
         protected = (SOURCE / "bin/android-x86_64", SOURCE.parents[1] / "macos/builds/nathannt")
-        if any(path in protected or (path / "apk-sha256").exists() for path in (destination, library_dir)):
-            raise ValueError("Use a separate directory for the 19.32.18 bridge.")
+        other = 190032019 if client_build == 190032022 else 190032022
+        if any(path in protected or (path / "apk-sha256").exists() or path == protected[1] / str(other)
+               for path in (destination, library_dir)):
+            raise ValueError("Use a separate directory for each international bridge.")
     destination.mkdir(parents=True, exist_ok=True)
     host = {"win32": "windows-x86_64/bin/clang.exe", "darwin": "darwin-x86_64/bin/clang"}.get(
         sys.platform, "linux-x86_64/bin/clang")
@@ -125,8 +127,11 @@ class _Worker:
         self._closed = False
         self._responses = Queue()
         self._errors = deque(maxlen=12)
-        self._process = subprocess.Popen(worker_command, stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # Ctrl+C belongs to the launcher. If the Docker CLI also receives it,
+        # its input pipe can close before close() sends QUIT to the container.
+        docker_client = os.name == "posix" and Path(worker_command[0]).name == "docker"
+        self._process = subprocess.Popen(worker_command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, start_new_session=docker_client)
         self._threads = [
             threading.Thread(target=self._read_stdout, daemon=True),
             threading.Thread(target=self._read_stderr, daemon=True),
@@ -522,7 +527,7 @@ if __name__ == "__main__":
     output.add_argument("--worker-dir", type=Path, help="build worker; includes the built-in bridge on x86-64 only")
     parser.add_argument("--abi", choices=("x86_64", "arm64-v8a"), default="x86_64",
                         help="ARM64 builds a worker for an external clash_sim.h provider, not a game engine")
-    parser.add_argument("--client-build", type=int, choices=(190032005, 190032019),
+    parser.add_argument("--client-build", type=int, choices=(190032005, 190032019, 190032022),
                         help="Select an x86-64 --worker-dir layout. Default 190032005.")
     parser.add_argument("--ndk", type=Path, default=DEFAULT_NDK)
     parser.add_argument("--libraries", type=Path, default=DEFAULT_LIBRARIES)

@@ -23,7 +23,7 @@ TARGET = {"image": DIGEST, "revision": SHA, "overlay": "new\n"}
 
 
 def metadata(role="app"):
-    labels = {"io.cochelper.component": role, "io.cochelper.build": "190032019",
+    labels = {"io.cochelper.component": role, "io.cochelper.build": "190032022",
               "org.opencontainers.image.revision": SHA, "io.cochelper.archive": deploy.ARCHIVE}
     return {"Os": "linux", "Architecture": "amd64", "Config": {"Labels": labels},
             "RepoDigests": [DIGEST]}
@@ -64,7 +64,7 @@ class StandaloneUpdates(unittest.TestCase):
             "Mounts": [
                 {"Name": deploy.PROJECT + "_runtime", "Destination": "/data/local/tmp", "RW": False},
                 {"Name": deploy.PROJECT + "_armies", "RW": True,
-                 "Destination": "/app/extracts/derived/village-viewer/compositions-190032019"},
+                 "Destination": "/app/extracts/derived/village-viewer/compositions-190032022"},
             ],
         }
         self.image = dict(metadata(), RepoDigests=[self.old])
@@ -362,7 +362,7 @@ class Registry(unittest.TestCase):
                 images.runtime_context(archive, stage)
             self.assertEqual({p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()},
                              {"input.zip", "Dockerfile", "tools/deploy/bundle.py", "tools/deploy/vps_runtime.py",
-                              "tools/clash-replay/portable_runtime.py"})
+                              "tools/clash-replay/portable_runtime.py", "tools/village-viewer/intl_equipment.py"})
             self.assertEqual((stage / "input.zip").stat().st_mode & 0o777, 0o400)
             self.assertTrue((images.ROOT / ".dockerignore").read_text().splitlines()[1] == "**")
 
@@ -812,5 +812,5 @@ class Registry(unittest.TestCase):
                 deploy.verify_volume(deploy.INSTALLED)
             command = run.call_args.args
             self.assertEqual(command[command.index("--pull") + 1], "never")
-            self.assertIn("cochelper-viewer:19.32.18", command)
+            self.assertIn("cochelper-viewer:19.32.21", command)
             self.assertEqual(len([a for a in command if a.endswith(",readonly")]), 2)

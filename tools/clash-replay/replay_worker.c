@@ -665,7 +665,7 @@ static int step_live_session(ClashSession *session, char **rest) {
                 print_exits();
                 fputs(",\"actorVisualFrame\":", stdout);
                 print_actor_frame(&actor_frame, 0, visuals);
-#if COC_CLIENT_BUILD == 190032019 && !defined(CLASH_EXTERNAL_BRIDGE)
+#if (COC_CLIENT_BUILD == 190032019 || COC_CLIENT_BUILD == 190032022) && !defined(CLASH_EXTERNAL_BRIDGE)
                 ClashFallenHero heroes[16];
                 int32_t count = clash_fallen_heroes(session, heroes, 16);
                 fputs(",\"fallenHeroes\":[", stdout);

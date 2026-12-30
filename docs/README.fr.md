@@ -2,7 +2,13 @@
 
 [English](../README.md) · [简体中文](README.zh-CN.md) · **Français**
 
-COCHelper permet de modifier des plans de village et de tester des attaques hors ligne sur Mac ou sur ton propre VPS Linux. Cette branche cible le **village principal de la version internationale 19.32.18**. La documentation d’origine ci-dessous traite séparément de la version 19.32.4.
+COCHelper permet de modifier des plans de village et de tester des attaques hors ligne sur Mac ou sur ton propre VPS Linux. Cette branche cible le **village principal de la version internationale 19.32.21**. La documentation d’origine ci-dessous traite séparément de la version 19.32.4.
+
+**Passage à la version 19.32.21**. La compilation `190032022` contient les données `19.32.20`. Utilise ensemble sa base de données, ses images, ses bibliothèques x86-64 et son adaptateur. Garde les dossiers de la version 19.32.18 et sauvegarde tes armées. La compétence `nathannt-apk-port` du dépôt importe les versions candidates sans changer la version active. Consulte les [résultats des tests locaux](../macos/国际服19.32.21验证.md).
+
+En combat natif, la barre de déploiement affiche les équipements de chaque héros. La hache du blizzard commence avec trois charges. Chaque activation confirmée en retire une. Les équipements épuisés grisent, les équipements passifs restent visibles.
+
+**Compilation privée.** Place `COCHelper-Runtime-19.32.21.zip` à la racine du dépôt. Sur une machine où le port 8795 est libre, lance `docker compose -p cochelper-193221 build` puis `docker compose -p cochelper-193221 up -d --wait`. Les commandes qui téléchargent depuis `master` installent la version publiée. La procédure GHCR ci-dessous exige la publication préalable des deux images compatibles.
 
 | Mode | Commande à la racine du dépôt | Prérequis |
 | --- | --- | --- |
@@ -12,13 +18,13 @@ COCHelper permet de modifier des plans de village et de tester des attaques hors
 
 Dans **Réglages → Langue**, choisis **Français**, **English** ou **简体中文**, puis applique le changement. Le navigateur retient ce choix pour le jeu et les deux éditeurs. Le paramètre `?lang=fr`, `?lang=en` ou `?lang=zh-CN` a priorité pour la page ouverte. Termine le combat avant de changer de langue : la page sera rechargée.
 
-Après un combat natif sur le port 8795, ouvre **Studio de replay** pour parcourir la chronologie, comparer deux attaques ou modifier une copie des ordres. Les anciens paquets privés vérifiés restent utilisables avec leur bibliothèque d’origine. Pour appliquer le correctif de la troupe défensive de l’HDV 19, recompile la bibliothèque avec le NDK 28.2.13676358.
+Après un combat natif sur le port 8795, ouvre **Studio de replay** pour parcourir la chronologie, comparer deux attaques ou modifier une copie des ordres. Utilise l’adaptateur du paquet 19.32.21 ou recompile-le avec le NDK 28.2.13676358.
 
-En combat natif et en mode données, les **Réglages** indiquent les deux versions. COCHelper commence à `1.0.0`. Le dernier nombre augmente à chaque commit de la lignée principale de `master` (premier parent). La version des ressources suit celle de l’APK officiel, actuellement `19.32.18`. La route `/health` fournit `appVersion`, `resourceVersion` et la révision Git `revision`.
+En combat natif et en mode données, les **Réglages** indiquent les deux versions. COCHelper commence à `1.0.0`. Le dernier nombre augmente à chaque commit de la lignée principale de `master` (premier parent). La version des ressources suit celle de l’APK officiel, actuellement `19.32.21`. La route `/health` fournit `appVersion`, `resourceVersion` et la révision Git `revision`.
 
 Avant de réutiliser un serveur, les lanceurs vérifient la version de l’application, le commit, les ressources du jeu, le chinois simplifié, les liens de plan et les nouvelles commandes. Le lanceur natif vérifie aussi la page de lecture du Studio et les commandes des héros. Si le port est occupé, attends la fin du démarrage. Si une ancienne version de COCHelper tourne encore, enregistre ton travail, appuie sur **Ctrl+C** dans son terminal et relance le serveur. Actualiser la page ne suffit pas.
 
-**Héros en combat direct sur le port 8795.** Touche un portrait marqué d’un éclair pour activer le pouvoir. Un héros en vie garde sa barre de santé après utilisation. Si le portrait devient gris, sélectionne le [sort de réanimation](https://supercell.com/en/games/clashofclans/blog/release-notes/august-update-3/) et touche le portrait qui clignote. La [hache du roi des barbares](https://supercell.com/en/games/clashofclans/blog/news/fire-up-the-forge-its-time-for-the-craft-event/) permet de déclencher jusqu’à trois blizzards par combat. Le compte à rebours inclut la durée du blizzard et deux secondes de recharge. Les anciens paquets hors ligne utilisent la dernière position observée si le point de chute exact manque.
+**Héros en combat direct sur le port 8795.** Touche un portrait marqué d’un éclair pour activer le pouvoir. Un héros en vie garde sa barre de santé après utilisation. Si le portrait devient gris, sélectionne le [sort de réanimation](https://supercell.com/en/games/clashofclans/blog/release-notes/august-update-3/) et touche le portrait qui clignote. La [hache du roi des barbares](https://supercell.com/en/games/clashofclans/blog/news/fire-up-the-forge-its-time-for-the-craft-event/) permet de déclencher jusqu’à trois blizzards par combat. Le compte à rebours inclut la durée du blizzard et deux secondes de recharge.
 
 ## Démarrer le site et les mises à jour avec un seul fichier Compose
 
@@ -40,13 +46,13 @@ Sur un hôte Linux de confiance compatible `linux/amd64`, installe [compose.all.
 
 ## Utiliser les deux images Docker en local
 
-Télécharge [compose.hub.yaml](../compose.hub.yaml) dans un dossier vide ou utilise le fichier de cette branche. Docker Compose récupère [les deux images publiques de GHCR](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) du programme et des ressources. Il suffit d’un environnement Docker compatible `linux/amd64`. Aucun compte, APK ou ZIP local n’est nécessaire.
+Après publication, télécharge [compose.hub.yaml](../compose.hub.yaml) dans un dossier vide ou utilise le fichier de cette branche. Docker Compose récupère [les deux images publiques de GHCR](https://github.com/sundxfansky/coc_helper/pkgs/container/coc_helper) du programme et des ressources. Il suffit d’un environnement Docker compatible `linux/amd64`. Aucun compte, APK ou ZIP local n’est nécessaire.
 
 ```sh
 docker compose -f compose.hub.yaml up -d --wait --wait-timeout 300
 ```
 
-Si tu as déjà l’archive vérifiée `COCHelper-Runtime-19.32.18.zip`, place-la à côté du fichier de configuration avec [compose.zip.yaml](../compose.zip.yaml), puis ajoute `-f compose.zip.yaml` avant `up`. Le [guide de publication](docker-hub.md) explique comment utiliser une image locale, changer de dépôt et mettre à jour le programme.
+Si tu as déjà l’archive vérifiée `COCHelper-Runtime-19.32.21.zip`, place-la à côté du fichier de configuration avec [compose.zip.yaml](../compose.zip.yaml), puis ajoute `-f compose.zip.yaml` avant `up`. Le [guide de publication](docker-hub.md) explique comment utiliser une image locale, changer de dépôt et mettre à jour le programme.
 
 Ouvre [le village](http://127.0.0.1:8795/?lang=fr). Si le port est occupé, exécute `export COCHELPER_PORT=18795` avant de démarrer. L’importateur vérifie les ressources, puis s’arrête. Le programme lit le volume en lecture seule et conserve les armées séparément. Depuis les sources, ajoute `-f compose.dev.yaml` après les autres fichiers Compose pour monter le code local. Actualise la page pour les changements web et redémarre `viewer` pour Python.
 
@@ -64,9 +70,9 @@ Deux invités peuvent combattre en direct par défaut. Chacun dispose d’une pl
 
 Le VPS héberge le moteur natif sur le port 8795 avec les deux éditeurs, les attaques planifiées et en direct et les replays. Utilise un VPS Linux x86-64 de confiance, Docker Engine (version 28 ou ultérieure recommandée) et Compose avec `up --wait`. Le compte SSH doit pouvoir lancer Docker et le port 8795 doit être libre. Prévois environ deux cœurs, 2 Gio de mémoire disponible et 4 Gio d’espace disque libre.
 
-1. Sur le Mac, place l’archive privée `COCHelper-VPS-19.32.18-amd64.tar` à côté de [部署到VPS.command](../部署到VPS.command). Double-clique sur le lanceur ou exécute `./部署到VPS.command utilisateur@vps 22`. Tu peux aussi utiliser un alias SSH et omettre le port. Le premier transfert fait environ 861 Mio. Une nouvelle connexion avec le même fichier évite un second transfert. Si un tunnel est déjà ouvert, lance `./部署到VPS.command --no-tunnel utilisateur@vps 22` pour déployer et vérifier le service sans ouvrir un second tunnel.
+1. Sur le Mac, place l’archive privée `COCHelper-VPS-19.32.21-amd64.tar` à côté de [部署到VPS.command](../部署到VPS.command). Double-clique sur le lanceur ou exécute `./部署到VPS.command utilisateur@vps 22`. Tu peux aussi utiliser un alias SSH et omettre le port. Une nouvelle connexion avec le même fichier évite un second transfert. Si un tunnel est déjà ouvert, lance `./部署到VPS.command --no-tunnel utilisateur@vps 22` pour déployer et vérifier le service sans ouvrir un second tunnel.
 2. Garde le terminal ouvert et ouvre [le visualiseur](http://127.0.0.1:18795/?lang=fr). Ctrl+C ferme le tunnel et laisse le service actif. Pour te reconnecter, lance `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18795:127.0.0.1:8795 utilisateur@vps`. Le visualiseur ne demande pas de mot de passe. Limite [le port publié](https://docs.docker.com/engine/network/port-publishing/) à l’adresse de bouclage et utilise [le tunnel SSH](https://man.openbsd.org/ssh.1#L).
-3. Dans `~/COCHelper-VPS-19.32.18-amd64` sur le VPS, utilise `docker compose ps -a`, `docker compose logs --tail 50` ou `docker compose stop`. Le service `prepare` doit se terminer avec succès, puis `viewer` et `gateway` doivent indiquer `healthy`. Le volume `cochelper_armies` conserve les armées. Évite `down -v` pour garder les volumes. Les plans et le cache dépendent du navigateur et du port. Exporte séparément tes plans et replays.
+3. Dans `~/COCHelper-VPS-19.32.21-amd64` sur le VPS, utilise `docker compose ps -a`, `docker compose logs --tail 50` ou `docker compose stop`. Le service `prepare` doit se terminer avec succès, puis `viewer` et `gateway` doivent indiquer `healthy`. Le volume `cochelper_armies` conserve les armées. Évite `down -v` pour garder les volumes. Les plans et le cache dépendent du navigateur et du port. Exporte séparément tes plans et replays.
 
 Pour créer l’archive, exporte le ZIP privé depuis le panneau Mac ci-dessous et garde-le à la racine du dépôt. Exécute `python3 -B tools/deploy/pack_vps.py` sur une machine avec Docker Compose capable de construire des images linux/amd64. La première construction télécharge les images de base et les dépendances Python. Si les sources et le ZIP sont déjà sur le VPS, lance `docker compose build` puis `docker compose up -d --wait`. Pour une installation manuelle hors ligne, extrais uniquement l’archive tar sur le VPS et exécute `./start.sh` dans son dossier. Garde l’archive privée, hors de Git et des registres.
 
@@ -86,7 +92,7 @@ La reconnaissance utilise les images locales de l’APK, sans envoyer ta capture
 
 ## Déploiement sur Mac Apple Silicon
 
-* Sur le Mac configuré, ouvre `一键部署.command`, puis **Transférer → Exporter le ZIP**. Garde `COCHelper-Runtime-19.32.18.zip` privé. Exporte les plans, les armées et les replays séparément.
+* Sur le Mac configuré, ouvre `一键部署.command`, puis **Transférer → Exporter le ZIP**. Garde `COCHelper-Runtime-19.32.21.zip` privé. Exporte les plans, les armées et les replays séparément.
 * Sur le nouveau Mac, prépare les mêmes sources, Homebrew et Python 3.9+ (celui des outils en ligne de commande Apple convient). Place ton ZIP de confiance **sans le décompresser** à côté de `一键部署.command`. Ouvre ce lanceur et choisis **Installer sur ce Mac → Déployer**. Le premier lancement peut utiliser Internet pour installer Python 3.12, Docker CLI, Colima et Lima via Homebrew, jsonschema via pip et initialiser la machine virtuelle. Les dossiers existants sont conservés. En cas de données incomplètes, utilise un nouveau dossier de sources.
 * Clique sur **Ouvrir le jeu** et laisse le terminal ouvert. Ctrl+C arrête le panneau et uniquement le serveur qu’il a démarré. Les journaux téléchargeables sont dans `.tools/deploy/logs/`. Le ZIP contient le pont x86-64 vérifié par empreinte pour lancer le port 8795 sans NDK. La compilation et la vérification Docker complète exigent toujours le NDK 28.2.13676358.
 
